@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <math.h>
 #include <stdlib.h>
+#include "sc_parfor.h"
 
 #define SIE 1.11265006e-17
 #define Speed_Light 2.99792458e8
@@ -167,12 +168,15 @@ void bssn_RHS(CCTK_ARGUMENTS)
 
 /* Do the */
 
-for(k=0; k < sizez; k++)
-	{
-		for(j=0; j < sizey; j++)
-		{
-			for(i=0; i < sizex; i++)
-			{
+/* string parameters tested once, before the loop (also on the GPU) */
+const int sc_is_gauge_condition_geod = CCTK_Equals(gauge_condition, "geod");
+const int sc_is_gauge_condition_geodesic = CCTK_Equals(gauge_condition, "geodesic");
+const int sc_is_gauge_condition_gowdy = CCTK_Equals(gauge_condition, "gowdy");
+const int sc_is_gauge_condition_gwave = CCTK_Equals(gauge_condition, "gwave");
+const int sc_is_gauge_condition_scale = CCTK_Equals(gauge_condition, "scale");
+const int sc_is_gowdytyp_expand = CCTK_Equals(gowdytyp, "expand");
+SC_LOOP3(k, 0, sizez, j, 0, sizey, i, 0, sizex)
+{
 			index = CCTK_GFINDEX3D( cctkGH, i, j, k );
     
 /* Calc bssn metric */
@@ -263,31 +267,31 @@ for(k=0; k < sizez; k++)
     
     bssn_phi[0][0][index] = phi[index];
     
-    if (CCTK_Equals(gauge_condition,"geodesic")) {
+    if (sc_is_gauge_condition_geodesic) {
     	alpha[index] = 1.0;
     }
     
-    if (CCTK_Equals(gauge_condition,"scale")) {
+    if (sc_is_gauge_condition_scale) {
     	alpha[index] = aa_avg;
     }
     	
-    if (CCTK_Equals(gauge_condition,"geod")) {
+    if (sc_is_gauge_condition_geod) {
     	alpha[index] = exp(12.0*phi[index]*sigma);
     	//alpha_x[index] = 12.0*bssn_dk_x[index]*sigma*exp(12.0*phi[index]*sigma);
     	//alpha_y[index] = 12.0*bssn_dk_y[index]*sigma*exp(12.0*phi[index]*sigma);
     	//alpha_z[index] = 12.0*bssn_dk_z[index]*sigma*exp(12.0*phi[index]*sigma);
     }
     	
-    if (CCTK_Equals(gauge_condition,"gwave")) {
+    if (sc_is_gauge_condition_gwave) {
     	wc = nw*2.0*pi/lz;
     
     	alpha[index] = exp(0.5*Amp*sin(wc*(cctk_time + z[index])));
     	//alpha_z[index] = 0.5*Amp*wc*cos(wc*(cctk_time + z[index]))*alpha[index];
     }
     	
-    if (CCTK_Equals(gauge_condition,"gowdy")) {
+    if (sc_is_gauge_condition_gowdy) {
     	
-    	if (CCTK_EQUALS(gowdytyp,"expand")) {
+    	if (sc_is_gowdytyp_expand) {
            	t = cctk_time;
         } else {
            	t = exp(-cctk_time);
@@ -315,8 +319,7 @@ for(k=0; k < sizez; k++)
     bssn_bb[0][3][index] = bssn_bb_z[index];
     
          }
-     }
- }
+SC_LOOP3_END
  
 /* Calc derivatives */
 
@@ -465,12 +468,10 @@ for(k=0; k < sizez; k++)
   
   }
 
-for(k=kstart; k < kend; k++)
-	{
-		for(j=jstart; j < jend; j++)
-		{
-			for(i=istart; i < iend; i++)
-			{
+/* string parameters tested once, before the loop (also on the GPU) */
+const int sc_is_slicing_scale = CCTK_Equals(slicing, "scale");
+SC_LOOP3(k, kstart, kend, j, jstart, jend, i, istart, iend)
+{
 			index = CCTK_GFINDEX3D( cctkGH, i, j, k );
 	
 	if (isnan(lapse[0][1][index])) {lapse[0][1][index] = 0.0;}
@@ -881,7 +882,7 @@ for(k=kstart; k < kend; k++)
     dHy[index] += -bssn_gamma_y[index];
     dHz[index] += -bssn_gamma_z[index];
     
-    if (CCTK_Equals(slicing,"scale") && (! fix_lapse) && (TrK[index] < 0.0)) {
+    if (sc_is_slicing_scale && (! fix_lapse) && (TrK[index] < 0.0)) {
     	Ek[index] = (lapse_avg - aa_avg)/aa_avg;
     } else {
     	Ek[index] = 0.0;
@@ -897,8 +898,7 @@ for(k=kstart; k < kend; k++)
     }
     
         }
-	}
-}
+SC_LOOP3_END
 
 /* Begin Evolution */
    
@@ -914,12 +914,11 @@ for(k=kstart; k < kend; k++)
 
 /* Do the */
 
-for(k=kstart; k < kend; k++)
-	{
-		for(j=jstart; j < jend; j++)
-		{
-			for(i=istart; i < iend; i++)
-			{
+/* string parameters tested once, before the loop (also on the GPU) */
+const int sc_is_slicing_harmonic = CCTK_Equals(slicing, "harmonic");
+const int sc_is_slicing_1log = CCTK_Equals(slicing, "1+log");
+SC_LOOP3(k, kstart, kend, j, jstart, jend, i, istart, iend)
+{
 			index = CCTK_GFINDEX3D( cctkGH, i, j, k );
 
 /* Calc shift squared */
@@ -1113,7 +1112,7 @@ for(k=kstart; k < kend; k++)
 		bssn_K_dt[index] += alphai[0][0]*(AijAij + pow(TrK[index],2.0)/3.0) + 0.5*alphai[0][0]*
 							(rho_total[index] + S_Scalar) + Lie_K;
 		
-if (CCTK_Equals(slicing,"scale") && (! fix_lapse)) {
+if (sc_is_slicing_scale && (! fix_lapse)) {
 
 /* Calc RHS of lapse */
 
@@ -1131,7 +1130,7 @@ if (CCTK_Equals(slicing,"scale") && (! fix_lapse)) {
 	
 }
 
-if (CCTK_Equals(slicing,"1+log") && (! fix_lapse)) {
+if (sc_is_slicing_1log && (! fix_lapse)) {
 
 /* Calc RHS of lapse */
 
@@ -1145,7 +1144,7 @@ if (CCTK_Equals(slicing,"1+log") && (! fix_lapse)) {
 		
 }
 
-if (CCTK_Equals(slicing,"harmonic") && (! fix_lapse)) {
+if (sc_is_slicing_harmonic && (! fix_lapse)) {
 
 /* Calc RHS of lapse */
 
@@ -1430,8 +1429,7 @@ if (CCTK_Equals(slicing,"harmonic") && (! fix_lapse)) {
 		}
                     
         }
-     }
-  }
+SC_LOOP3_END
 	
    for(m=0; m < 4; m++) {
      for(n=0; n < 4; n++) {

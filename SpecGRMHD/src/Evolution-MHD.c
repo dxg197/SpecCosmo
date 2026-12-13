@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <math.h>
 #include <stdlib.h> 
+#include "sc_parfor.h"
 
 #define TINY 1.0e-35
 #define LIGHT 2.99792458e8
@@ -39,16 +40,16 @@ void SpecDeriv_Scalar_Derivative_SCR3( CCTK_ARGUMENTS, CCTK_REAL **scalar );
 void SpecDeriv_Vector_Derivative_SCR3( CCTK_ARGUMENTS, CCTK_REAL ***vector );
 void SpecDeriv_Tensor_Derivative_SCR3( CCTK_ARGUMENTS, CCTK_REAL ****tensor );
 void Clean_Read_Scalar(CCTK_ARGUMENTS, CCTK_REAL *scalar); 
-void ludcmp( CCTK_REAL **aa, CCTK_INT *indx, CCTK_REAL *dd );
-void lubksb( CCTK_REAL **aa, CCTK_INT *indx, CCTK_REAL *bb );
-int sgn(CCTK_REAL v);
-void MC(CCTK_REAL *aaq,CCTK_REAL *bbq,CCTK_REAL *delta);
-void monotonize(CCTK_REAL U, CCTK_REAL *Ur, CCTK_REAL *Ul);
-CCTK_REAL determinant(CCTK_REAL a[4][4], CCTK_REAL k);
-void cofactor(CCTK_REAL num[4][4], CCTK_REAL inverse[4][4], CCTK_REAL f);
-void transpose(CCTK_REAL num[4][4], CCTK_REAL fac[4][4], CCTK_REAL inverse[4][4], CCTK_REAL r);
-void qmax(CCTK_ARGUMENTS, CCTK_REAL *qq, CCTK_INT index, CCTK_REAL qq_max);
-void qmin(CCTK_ARGUMENTS, CCTK_REAL *qq, CCTK_INT index, CCTK_REAL qq_min); 
+SC_HD void ludcmp( CCTK_REAL **aa, CCTK_INT *indx, CCTK_REAL *dd );
+SC_HD void lubksb( CCTK_REAL **aa, CCTK_INT *indx, CCTK_REAL *bb );
+SC_HD int sgn(CCTK_REAL v);
+SC_HD void MC(CCTK_REAL *aaq,CCTK_REAL *bbq,CCTK_REAL *delta);
+SC_HD void monotonize(CCTK_REAL U, CCTK_REAL *Ur, CCTK_REAL *Ul);
+SC_HD CCTK_REAL determinant(CCTK_REAL a[4][4], CCTK_REAL k);
+SC_HD void cofactor(CCTK_REAL num[4][4], CCTK_REAL inverse[4][4], CCTK_REAL f);
+SC_HD void transpose(CCTK_REAL num[4][4], CCTK_REAL fac[4][4], CCTK_REAL inverse[4][4], CCTK_REAL r);
+SC_HD void qmax(CCTK_ARGUMENTS, CCTK_REAL *qq, CCTK_INT index, CCTK_REAL qq_max);
+SC_HD void qmin(CCTK_ARGUMENTS, CCTK_REAL *qq, CCTK_INT index, CCTK_REAL qq_min); 
 
 /* Begin MHD_RHS */
 
@@ -177,12 +178,8 @@ void MHD_RHS(CCTK_ARGUMENTS)
 	}
 	
 
-	for(k=0; k < sizez; k++)
-	{
-		for(j=0; j < sizey; j++)
-		{
-			for(i=0; i < sizex; i++)
-			{
+	SC_LOOP3(k, 0, sizez, j, 0, sizey, i, 0, sizex)
+{
 			index = CCTK_GFINDEX3D( cctkGH, i, j, k );
 			
 /* Keep it Physical */
@@ -256,8 +253,7 @@ void MHD_RHS(CCTK_ARGUMENTS)
 		  gradRho[0][index] = rho[index];
         
         }
-	}
-}
+SC_LOOP3_END
 
 /* Calc derivatives */
 
@@ -382,12 +378,8 @@ if (CCTK_Equals(Biermann_mode,"Nuc")) {
 	geomCharge = (0.79209766) * charge * (7.236e21/(1.0 + epsilon[index]));
 }
 
- for(k=kstart; k < kend; k++)
-	{
-		for(j=jstart; j < jend; j++)
-		{
-			for(i=istart; i < iend; i++)
-			{
+ SC_LOOP3(k, kstart, kend, j, jstart, jend, i, istart, iend)
+{
 			
 			index = CCTK_GFINDEX3D( cctkGH, i, j, k );
 
@@ -710,8 +702,7 @@ if (CCTK_Equals(Biermann_mode,"Nuc")) {
 		}
       
         }
-      }
-   }
+SC_LOOP3_END
     
     for(m=0; m < 4; m++) {
       for(n=0; n < 4; n++) {
@@ -816,12 +807,14 @@ void MHD_Tmunu(CCTK_ARGUMENTS)
        df[m] = (CCTK_REAL *)malloc(sizeof(CCTK_REAL)*four);
     }
     
-    for(k=0; k < sizez; k++)
-	{
-		for(j=0; j < sizey; j++)
-		{
-			for(i=0; i < sizex; i++)
-			{
+    SC_LOOP3(k, 0, sizez, j, 0, sizey, i, 0, sizex)
+{
+#ifdef SPECCOSMO_STANDALONE
+    /* scratch of this point (the arrays allocated above are shared by all points, which does not
+     * work when points run in parallel); every element is set below before it is used */
+    CCTK_REAL sc_df[4][4], *df[4] = {sc_df[0], sc_df[1], sc_df[2], sc_df[3]}, deltx[4];
+    CCTK_INT indx[4];
+#endif
   
              index = CCTK_GFINDEX3D( cctkGH, i, j, k );
              
@@ -1317,8 +1310,7 @@ void MHD_Tmunu(CCTK_ARGUMENTS)
     vv[0][3][index] = vv3[3];
   
             }
- 	    }
-    } 
+SC_LOOP3_END 
     
     if (CCTK_Equals(diff,"Spectral")) {
 	
@@ -1351,12 +1343,8 @@ void MHD_Tmunu(CCTK_ARGUMENTS)
 
  /* Do the */
     
-for(k=kstart; k < kend; k++)
-	{
-		for(j=jstart; j < jend; j++)
-		{
-			for(i=istart; i < iend; i++)
-			{
+SC_LOOP3(k, kstart, kend, j, jstart, jend, i, istart, iend)
+{
 			
 			index = CCTK_GFINDEX3D( cctkGH, i, j, k );
  		
@@ -1551,8 +1539,7 @@ for(k=kstart; k < kend; k++)
    if (isnan(Tyz_mhd[index])) {Tyz_mhd[index] = 0.0;}
   
             }
- 	    }
-    }  //printf("Completed Tuv Calculation\n");
+SC_LOOP3_END  //printf("Completed Tuv Calculation\n");  //printf("Completed Tuv Calculation\n");
 
     for(m=0; m < 4; m++) {
       for(n=0; n < 4; n++) {
@@ -1610,13 +1597,13 @@ void MHD_Boundaries(CCTK_ARGUMENTS)
   return;
 }
 
-int sgn (CCTK_REAL v) {
+SC_HD int sgn (CCTK_REAL v) {
 	if (v < 0.0) return -1;
 	if (v == 0.0) return 0;
 	if (v > 0.0) return 1;
 }
 
-void MC(CCTK_REAL *aaq,CCTK_REAL *bbq,CCTK_REAL *delta) {
+SC_HD void MC(CCTK_REAL *aaq,CCTK_REAL *bbq,CCTK_REAL *delta) {
 	
 	CCTK_INT m;
 	
@@ -1630,10 +1617,7 @@ void MC(CCTK_REAL *aaq,CCTK_REAL *bbq,CCTK_REAL *delta) {
 	}
 }
 
-void qmax(CCTK_ARGUMENTS, CCTK_REAL *qq, CCTK_INT index, CCTK_REAL qq_max) {
-
-	DECLARE_CCTK_ARGUMENTS
-	
+SC_HD void qmax(CCTK_ARGUMENTS, CCTK_REAL *qq, CCTK_INT index, CCTK_REAL qq_max) {
 	CCTK_INT new_index, m, n, p;
 	
 	qq_max = qq[index];
@@ -1657,10 +1641,7 @@ void qmax(CCTK_ARGUMENTS, CCTK_REAL *qq, CCTK_INT index, CCTK_REAL qq_max) {
 
 }
 
-void qmin(CCTK_ARGUMENTS, CCTK_REAL *qq, CCTK_INT index, CCTK_REAL qq_min) {
-
-	DECLARE_CCTK_ARGUMENTS
-	
+SC_HD void qmin(CCTK_ARGUMENTS, CCTK_REAL *qq, CCTK_INT index, CCTK_REAL qq_min) {
 	CCTK_INT new_index, m, n, p;
 	
 	qq_min = qq[index];
@@ -1684,7 +1665,7 @@ void qmin(CCTK_ARGUMENTS, CCTK_REAL *qq, CCTK_INT index, CCTK_REAL qq_min) {
 
 }
 
-void monotonize(CCTK_REAL U, CCTK_REAL *Ur, CCTK_REAL *Ul) {
+SC_HD void monotonize(CCTK_REAL U, CCTK_REAL *Ur, CCTK_REAL *Ul) {
 
 	CCTK_INT m;
 	CCTK_REAL dU[4];
@@ -1784,12 +1765,8 @@ void Reconstruction(CCTK_ARGUMENTS)
   kend   = cctk_lsh[ 2 ] - 2;
   }
   
-  for(k=0; k < cctk_lsh[2]; k++)
-  {
-	  for(j=0; j < cctk_lsh[1]; j++)
-	  {
-		  for(i=0; i < cctk_lsh[0]; i++)
-          {
+  SC_LOOP3(k, 0, cctk_lsh[2], j, 0, cctk_lsh[1], i, 0, cctk_lsh[0])
+{
   
   index = CCTK_GFINDEX3D( cctkGH, i, j, k);
   
@@ -1817,17 +1794,12 @@ void Reconstruction(CCTK_ARGUMENTS)
   F_BB_zx[index] = vv_z[index]*bb_x[index] - vv_x[index]*bb_z[index];
   F_BB_yz[index] = vv_y[index]*bb_z[index] - vv_z[index]*bb_y[index];
   F_BB_zy[index] = vv_z[index]*bb_y[index] - vv_y[index]*bb_z[index];
-  		}	
-  	 }
-  }
+  		}
+SC_LOOP3_END
   
     
-  for(k=kstart; k < kend; k++)
-  {
-	  for(j=jstart; j < jend; j++)
-	  {
-		  for(i=istart; i < iend; i++)
-          {
+  SC_LOOP3(k, kstart, kend, j, jstart, jend, i, istart, iend)
+{
 		index = CCTK_GFINDEX3D( cctkGH, i, j, k );
 		uu_index1 = CCTK_GFINDEX3D( cctkGH, i+1, j, k );
         vv_index1 = CCTK_GFINDEX3D( cctkGH, i-1, j, k );
@@ -2526,8 +2498,7 @@ for (m = 1; m < 4; m++) {
   }
   
            }
-	  }
-  }        
+SC_LOOP3_END        
 
 }
 
@@ -2539,12 +2510,8 @@ void No_Reconstruction(CCTK_ARGUMENTS)
   // Declare and initialize variables
   CCTK_INT i, j, k, index;
   
-  for(k=0; k < cctk_lsh[2]; k++)
-  {
-	  for(j=0; j < cctk_lsh[1]; j++)
-	  {
-		  for(i=0; i < cctk_lsh[0]; i++)
-          {
+  SC_LOOP3(k, 0, cctk_lsh[2], j, 0, cctk_lsh[1], i, 0, cctk_lsh[0])
+{
   
   index = CCTK_GFINDEX3D( cctkGH, i, j, k);
   
@@ -2573,13 +2540,12 @@ void No_Reconstruction(CCTK_ARGUMENTS)
   F_BB_yz[index] = vv_y[index]*bb_z[index] - vv_z[index]*bb_y[index];
   F_BB_zy[index] = vv_z[index]*bb_y[index] - vv_y[index]*bb_z[index];
 
-  		}	
-  	 }
-  }      
+  		}
+SC_LOOP3_END      
 
 }
 
-void ludcmp(CCTK_REAL **aa, CCTK_INT *indx, CCTK_REAL *dd) 
+SC_HD void ludcmp(CCTK_REAL **aa, CCTK_INT *indx, CCTK_REAL *dd) 
 {  
   CCTK_INT i,imax,j,k;
   CCTK_REAL big, dum, sum, temp, vv[4];
@@ -2649,7 +2615,7 @@ void ludcmp(CCTK_REAL **aa, CCTK_INT *indx, CCTK_REAL *dd)
   }
 }
 
-void lubksb(CCTK_REAL **aa, CCTK_INT *indx, CCTK_REAL *bb)
+SC_HD void lubksb(CCTK_REAL **aa, CCTK_INT *indx, CCTK_REAL *bb)
 {
 	CCTK_INT i,ii=-1,ip,j;
 	CCTK_REAL sum;

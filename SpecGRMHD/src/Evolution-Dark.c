@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <math.h>
 #include <stdlib.h> 
+#include "sc_parfor.h"
 
 #define TINY 1.0e-30
 #define Density 6.6742867e-11  
@@ -28,17 +29,17 @@ void SpecDeriv_Tensor_Derivative_1d( CCTK_ARGUMENTS, CCTK_REAL ****tensor );
 void SpecDeriv_Tensor_Derivative_FD( CCTK_ARGUMENTS, CCTK_REAL ****tensor );
 void SpecDeriv_Tensor_Derivative_FD4( CCTK_ARGUMENTS, CCTK_REAL ****tensor );
 void SpecDeriv_Tensor_Derivative_SCR3( CCTK_ARGUMENTS, CCTK_REAL ****tensor );
-void ludcmp( CCTK_REAL **aa, CCTK_INT *indx, CCTK_REAL *dd );
-void lubksb( CCTK_REAL **aa, CCTK_INT *indx, CCTK_REAL *bb );
+SC_HD void ludcmp( CCTK_REAL **aa, CCTK_INT *indx, CCTK_REAL *dd );
+SC_HD void lubksb( CCTK_REAL **aa, CCTK_INT *indx, CCTK_REAL *bb );
 void Clean_Read_Scalar(CCTK_ARGUMENTS, CCTK_REAL *scalar); 
-int sgn(CCTK_REAL v);
-void MC(CCTK_REAL *aaq,CCTK_REAL *bbq,CCTK_REAL *delta);
-void monotonize(CCTK_REAL U, CCTK_REAL *Ur, CCTK_REAL *Ul);
-CCTK_REAL determinant(CCTK_REAL a[4][4], CCTK_REAL k);
-void cofactor(CCTK_REAL num[4][4], CCTK_REAL inverse[4][4], CCTK_REAL f);
-void transpose(CCTK_REAL num[4][4], CCTK_REAL fac[4][4], CCTK_REAL inverse[4][4], CCTK_REAL r);
-void qmax(CCTK_ARGUMENTS, CCTK_REAL *qq, CCTK_INT index, CCTK_REAL qq_max);
-void qmin(CCTK_ARGUMENTS, CCTK_REAL *qq, CCTK_INT index, CCTK_REAL qq_min); 
+SC_HD int sgn(CCTK_REAL v);
+SC_HD void MC(CCTK_REAL *aaq,CCTK_REAL *bbq,CCTK_REAL *delta);
+SC_HD void monotonize(CCTK_REAL U, CCTK_REAL *Ur, CCTK_REAL *Ul);
+SC_HD CCTK_REAL determinant(CCTK_REAL a[4][4], CCTK_REAL k);
+SC_HD void cofactor(CCTK_REAL num[4][4], CCTK_REAL inverse[4][4], CCTK_REAL f);
+SC_HD void transpose(CCTK_REAL num[4][4], CCTK_REAL fac[4][4], CCTK_REAL inverse[4][4], CCTK_REAL r);
+SC_HD void qmax(CCTK_ARGUMENTS, CCTK_REAL *qq, CCTK_INT index, CCTK_REAL qq_max);
+SC_HD void qmin(CCTK_ARGUMENTS, CCTK_REAL *qq, CCTK_INT index, CCTK_REAL qq_min); 
 
 /* Begin Dark_RHS */
 
@@ -122,12 +123,8 @@ void Dark_RHS(CCTK_ARGUMENTS)
 	Clean_Read_Scalar(CCTK_PASS_CTOC, F_SSD_zz); 
 	}
 
-for(k=0; k < sizez; k++)
-	{
-		for(j=0; j < sizey; j++)
-		{
-			for(i=0; i < sizex; i++)
-			{
+SC_LOOP3(k, 0, sizez, j, 0, sizey, i, 0, sizex)
+{
 			index = CCTK_GFINDEX3D( cctkGH, i, j, k );
 			
 /* Keep it Physical */
@@ -173,8 +170,7 @@ for(k=0; k < sizez; k++)
         Flux_SSD[0][3][3][index] = F_SSD_zz[index];
         
         }
-	}
-}
+SC_LOOP3_END
 
 /* Calc derivatives */
  
@@ -243,12 +239,8 @@ for(k=0; k < sizez; k++)
   
 /* Do the */
 
- for(k=kstart; k < kend; k++)
-	{
-		for(j=jstart; j < jend; j++)
-		{
-			for(i=istart; i < iend; i++)
-			{
+ SC_LOOP3(k, kstart, kend, j, jstart, jend, i, istart, iend)
+{
 			
 			index = CCTK_GFINDEX3D( cctkGH, i, j, k );
         
@@ -491,8 +483,7 @@ for(k=0; k < sizez; k++)
         //EErad[index] = irad*Density*pow(aa_avg,-4.0);
         
         }
-      }
-   }
+SC_LOOP3_END
     
    for(m=0; m < 4; m++) {
       for(n=0; n < 4; n++) {
@@ -551,12 +542,8 @@ void Dark_Tmunu(CCTK_ARGUMENTS)
 
  /* Do the */
 
-	for(k=0; k < sizez; k++)
-	{
-		for(j=0; j < sizey; j++)
-		{
-			for(i=0; i < sizex; i++)
-			{
+	SC_LOOP3(k, 0, sizez, j, 0, sizey, i, 0, sizex)
+{
 			
 			index = CCTK_GFINDEX3D( cctkGH, i, j, k );
 			
@@ -703,8 +690,7 @@ void Dark_Tmunu(CCTK_ARGUMENTS)
    		if (isnan(Tyz_vac[index])) {Tyz_vac[index] = 0.0;}
    		
 		}
-     }
-  } 
+SC_LOOP3_END 
     
 }
 
@@ -769,12 +755,8 @@ void Reconstruction_Dark(CCTK_ARGUMENTS)
   kend   = cctk_lsh[ 2 ] - 2;
   }
   
-  for(k=0; k < cctk_lsh[2]; k++)
-  {
-	  for(j=0; j < cctk_lsh[1]; j++)
-	  {
-		  for(i=0; i < cctk_lsh[0]; i++)
-          {
+  SC_LOOP3(k, 0, cctk_lsh[2], j, 0, cctk_lsh[1], i, 0, cctk_lsh[0])
+{
   
   index = CCTK_GFINDEX3D( cctkGH, i, j, k);
   
@@ -796,17 +778,12 @@ void Reconstruction_Dark(CCTK_ARGUMENTS)
   F_SSD_yz[index] = sqrtdetg[index]*(gtz[index]*Tty_dark[index]+gxz[index]*Txy_dark[index]+gyz[index]*Tyy_dark[index]+gzz[index]*Tyz_dark[index]);
   F_SSD_zz[index] = sqrtdetg[index]*(gtz[index]*Ttz_dark[index]+gxz[index]*Txz_dark[index]+gyz[index]*Tyz_dark[index]+gzz[index]*Tzz_dark[index]);
 
-  		}	
-  	 }
-  }
+  		}
+SC_LOOP3_END
   
     
-  for(k=kstart; k < kend; k++)
-  {
-	  for(j=jstart; j < jend; j++)
-	  {
-		  for(i=istart; i < iend; i++)
-          {
+  SC_LOOP3(k, kstart, kend, j, jstart, jend, i, istart, iend)
+{
 		index = CCTK_GFINDEX3D( cctkGH, i, j, k );
 		uu_index1 = CCTK_GFINDEX3D( cctkGH, i+1, j, k );
         vv_index1 = CCTK_GFINDEX3D( cctkGH, i-1, j, k );
@@ -1201,8 +1178,7 @@ void Reconstruction_Dark(CCTK_ARGUMENTS)
   }
   
            }
-	  }
-  }        
+SC_LOOP3_END        
 
 }
 
@@ -1215,12 +1191,8 @@ void No_Reconstruction_Dark(CCTK_ARGUMENTS)
   // Declare and initialize variables
   CCTK_INT i, j, k, index;
   
-  for(k=0; k < cctk_lsh[2]; k++)
-  {
-	  for(j=0; j < cctk_lsh[1]; j++)
-	  {
-		  for(i=0; i < cctk_lsh[0]; i++)
-          {
+  SC_LOOP3(k, 0, cctk_lsh[2], j, 0, cctk_lsh[1], i, 0, cctk_lsh[0])
+{
   
   index = CCTK_GFINDEX3D( cctkGH, i, j, k);
   
@@ -1241,9 +1213,8 @@ void No_Reconstruction_Dark(CCTK_ARGUMENTS)
   F_SSD_xz[index] = sqrtdetg[index]*(gtz[index]*Ttx_dark[index]+gxz[index]*Txx_dark[index]+gyz[index]*Txy_dark[index]+gzz[index]*Txz_dark[index]);
   F_SSD_yz[index] = sqrtdetg[index]*(gtz[index]*Tty_dark[index]+gxz[index]*Txy_dark[index]+gyz[index]*Tyy_dark[index]+gzz[index]*Tyz_dark[index]);
   F_SSD_zz[index] = sqrtdetg[index]*(gtz[index]*Ttz_dark[index]+gxz[index]*Txz_dark[index]+gyz[index]*Tyz_dark[index]+gzz[index]*Tzz_dark[index]);
-  		}	
-  	 }
-  }      
+  		}
+SC_LOOP3_END      
 
 }
 
