@@ -131,11 +131,9 @@ it `SIGTERM`.
 
 ### Parallel runs
 
-The grid is split into slabs along z that match FFTW's MPI data distribution. Because of how the
-spectral routines index FFTW's distributed dimension, **MPI runs need equal interior sizes in x
-and z** (`global_nx − 2·ghost_size = global_nz − 2·ghost_size`), and at most that many processes.
-For good load balance, use a process count that divides the interior size. Non-cubic grids, such
-as the 1D shock tubes, run on one process.
+The grid is split into slabs along z that match FFTW's MPI data distribution. Any grid shape works
+on any number of processes up to the number of interior points in z
+(`global_nz − 2·ghost_size`); for good load balance, use a process count that divides it.
 
 ## Output
 
@@ -179,7 +177,10 @@ run (for example by the phase-transition analysis) are saved and restored. To re
   common, 1888 are identical and 41 differ only in the last digits (summation order). That
   includes every evolved and constraint variable and the adaptive time steps. The remaining 67
   files belong to 14 `MHD_Analysis` diagnostics (spectra, scale-factor and sound/Alfvén-speed
-  outputs) whose source changed in 2025, after the reference run of November 2023.
+  outputs) whose source changed in 2025, after the reference run of November 2023. After the
+  non-cubic FFT fix (note 6) every evolved variable is still bit-identical; the Hamiltonian
+  constraint changes because it is divided by the density (≈1e-17 here), which turns the
+  ≈1e-17 round-off of spectral derivatives of the constant metric into O(1) values.
 * **MPI** (Biermann setup at 32³ with deterministic `swave3D` + `homo` initial data): 1, 2 and 4
   processes give the same evolved variables to round-off (≈1e-13) when
   `MHD_Analysis::keep_flat = "no"`. With `keep_flat = "yes"` results depend on the process
@@ -190,7 +191,8 @@ run (for example by the phase-transition analysis) are saved and restored. To re
 
 ## Notes on the physics code
 
-These came up while testing. The code was left unchanged; they are reported here for its authors.
+These came up while testing. Items 6–7 were fixed in the physics code (each in its own commit,
+with the validation in the commit message); the others are reported here for the code's authors.
 
 1. **Random perturbations depend on the number of MPI processes.** `spec_init.F90`,
    `frw_linear.F90` and `frw_rot.F90` call `RANDOM_SEED(seed1)`. The first positional argument of `RANDOM_SEED` is
@@ -213,8 +215,29 @@ These came up while testing. The code was left unchanged; they are reported here
 5. **Dealiasing in `SpecDeriv_*.c`** zeros modes with index `< N/3` or `> 2N/3`. That keeps the
    *highest* wave numbers and removes the lowest, the reverse of the usual 2/3 rule. Worth
    checking whether this is intended.
-6. **Non-cubic grids in parallel**: the spectral routines create FFTW plans with dimensions
-   `(sizex, sizey, sizez)` but index FFTW's distributed first dimension as z (see *Parallel runs*).
+6. **Spectral derivatives on non-cubic grids (fixed).** The spectral routines store fields
+   x-fastest (`i + j*nx + k*nx*ny`) and distribute z, but gave FFTW the dimensions as
+   `(sizex, sizey, sizez)`, i.e. x slowest. On cubic grids that is the same transform; on any other
+   shape the derivatives were wrong, even on one process (40–160 % error in a unit test with a
+   smooth function; on the 7×7×64 shock tubes only 1 of 58 points was transformed, the rest were
+   uninitialized memory). All 324 FFTW-MPI calls now use `(sizez, sizey, sizex)`. Cubic grids give
+   bit-identical results; non-cubic grids give machine-precision derivatives (≈1e-15) on 1, 2 and 4
+   processes, and MPI runs no longer need equal x and z sizes.
+7. **FFTW planning overwrote its input (fixed).** `FFT_INIT_START` filled its arrays and then
+   created `FFTW_EXHAUSTIVE` plans, which overwrite the arrays while timing; it now plans first.
+8. **Uninitialized past time levels of the lapse.** With `fix_lapse = "yes"` the lapse is not
+   evolved by MoL, but it has three time levels. Only the current level is set by the initial data,
+   so after the time levels rotate at iterations 1 and 2 the first right-hand-side evaluation sees
+   `alpha = 0` (`calcadm` runs before `bssn_RHS` resets it), the inverse 4-metric becomes infinite
+   and the "NaN in …_dot" warnings appear. Carpet rotates time levels the same way, so Cactus runs
+   are affected in the same way. Setting the past levels in the initial data (or giving the lapse
+   one time level when it is fixed) would avoid it. `SPECCOSMO_NANCHECK=1` reports where NaNs
+   first appear.
+9. **`diff = "Spectral_1d"` crashes** in `SpecDeriv_SpecGalMethod_Scalar2_1d` (called from
+   `calcbssn`), in this build and before any of the changes above.
+10. **The `Shock2` example barely evolves.** Density, pressure and velocity are exactly unchanged
+    after its 250 iterations with `Spectral`, `Finite4` and the pre-fix code alike; only `bb_z`,
+    `psib0` and `divb` grow from round-off. (The other 7×7×N examples were not checked.)
 
 ## Repository layout
 
