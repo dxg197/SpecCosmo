@@ -28,6 +28,7 @@ from tkinter import filedialog, messagebox, ttk
 
 # The app runs Python isolated (-I), which leaves this folder off sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import speccosmo_help
 try:
     import speccosmo_remote_gui
 except Exception as _e:  # noqa: BLE001 - remote runs are optional
@@ -421,6 +422,8 @@ class App(tk.Tk):
         self.mpirun = tk.StringVar(value=find_mpiexec())
         self.workdir = tk.StringVar(value=os.getcwd())
         self.status = tk.StringVar(value="")
+        self.tab_of = {}         # parameter key -> its tab (ScrollFrame)
+        self.compat_only = COMPAT_ONLY
         self.filter = tk.StringVar()
         self._build()
         self._load_defaults()
@@ -438,6 +441,7 @@ class App(tk.Tk):
             style.theme_use("clam")
         style.configure("Changed.TLabel", foreground="#0b5cad")
         style.configure("Error.TLabel", foreground="#b00020")
+        style.configure("Found.TLabel", background="#ffe066")
         style.configure("Head.TLabel", font=("TkDefaultFont", 12, "bold"))
 
         menubar = tk.Menu(self)
@@ -453,12 +457,19 @@ class App(tk.Tk):
         fm.add_command(label="Quit", command=self.on_close)
         menubar.add_cascade(label="File", menu=fm)
         hm = tk.Menu(menubar, tearoff=0)
+        hm.add_command(label="SpecCosmo guide", command=self.show_help, accelerator="F1")
+        hm.add_command(label="Parameter reference", command=lambda: self.show_help(tab="params"))
+        hm.add_command(label="Cactus concepts", command=lambda: self.show_help(tab="cactus"))
+        hm.add_command(label="Remote runs: where files are kept", command=lambda: self.show_help(tab="remote"))
+        hm.add_separator()
         hm.add_command(label="About", command=lambda: messagebox.showinfo(
             APP, "SpecCosmo — spectral GRMHD simulations of the early universe.\n\n"
-                 "Hover over a parameter name to see its description and allowed values. "
+                 "Hover over a parameter name to see its description and allowed values; "
+                 "double-click it for the full entry in the guide. "
                  "Blue names differ from the code default."))
         menubar.add_cascade(label="Help", menu=hm)
         self.config(menu=menubar)
+        self.bind_all("<F1>", lambda e: self.show_help())
         self.bind_all("<Control-o>", lambda e: self.open_par())
         self.bind_all("<Control-s>", lambda e: self.save_par())
         self.bind_all("<Command-o>", lambda e: self.open_par())
@@ -471,6 +482,7 @@ class App(tk.Tk):
         e.pack(side="left", padx=4)
         self.filter.trace_add("write", lambda *a: self._apply_filter())
         ttk.Button(top, text="Validate", command=self.validate_all).pack(side="left", padx=8)
+        ttk.Button(top, text="Help", command=self.show_help).pack(side="left")
         self.file_label = ttk.Label(top, text="(unsaved)")
         self.file_label.pack(side="right")
 
@@ -489,6 +501,9 @@ class App(tk.Tk):
     def _build_param_tab(self, title, thorns, intro):
         sf = ScrollFrame(self.nb)
         self.nb.add(sf, text=title)
+        for t in thorns:
+            for p in self.model.by_thorn.get(t, []):
+                self.tab_of[p.key] = sf
         f = sf.inner
         ttk.Label(f, text=intro, padding=(6, 6)).grid(row=0, column=0, columnspan=3, sticky="w")
         r = 1
@@ -514,10 +529,11 @@ class App(tk.Tk):
         if p.ranges:
             tip += "\n\nAllowed:\n" + "\n".join("  %s%s" % (x["range"], (" — " + x["desc"]) if x.get("desc") else "")
                                              for x in p.ranges[:25])
-        tip += "\n\nDefault: %s" % p.default
+        tip += "\n\nDefault: %s\n(double-click the name for more)" % p.default
         if (p.thorn, p.name) in COMPAT_ONLY:
             tip += "\n(accepted for compatibility; no effect in this standalone build)"
         Tooltip(label, tip)
+        label.bind("<Double-Button-1>", lambda e, p=p: self.show_help(param_key=p.key))
         if p.type == "BOOLEAN":
             w = ttk.Checkbutton(f, variable=var, onvalue="yes", offvalue="no")
         elif p.type == "KEYWORD":
@@ -536,6 +552,25 @@ class App(tk.Tk):
         self.widgets[p.key] = (label, w, extra, r, f)
         var.trace_add("write", lambda *a, p=p: self._changed(p))
         return r + 1
+
+    def show_help(self, param_key=None, tab=None):
+        speccosmo_help.HelpWindow.show(self, param_key=param_key, tab=tab)
+
+    def goto_param(self, key):
+        """Bring the form to a parameter (from the guide)."""
+        sf, wd = self.tab_of.get(key), self.widgets.get(key)
+        if not sf or not wd:
+            return
+        self.filter.set("")
+        self.nb.select(sf)
+        self.lift()
+        label, w = wd[0], wd[1]
+        self.update_idletasks()
+        h = max(sf.inner.winfo_height(), 1)
+        sf.canvas.yview_moveto(max(0.0, (label.winfo_y() - 60) / h))
+        w.focus_set()
+        label.configure(style="Found.TLabel")
+        self.after(1500, lambda: self._style_label(self.model.params[key.lower()]))
 
     def _changed(self, p):
         self.explicit.add(p.key)

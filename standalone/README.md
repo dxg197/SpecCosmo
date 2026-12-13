@@ -101,6 +101,11 @@ python3 gui/speccosmo_gui.py my_run.par      # open an existing parameter file
   **Output**) hold every parameter, with allowed values and descriptions. Hover over a name for
   details; names that differ from the code default are shown in blue, invalid values in red.
 * **Search parameters** filters all tabs.
+* **Help** (or F1, or the **Help** menu) opens a guide for people new to the code: getting
+  started, a searchable reference of every parameter (double-click a parameter name in the form
+  to open its entry; **Show in form** goes back), the Cactus concepts that are still visible
+  (thorns, parameter files, grid functions and ghost points, the schedule, output and checkpoint
+  thorns), where remote runs keep their files, and the performance switches.
 * **Run** saves the parameter file, starts the simulation (locally with the chosen number of MPI
   processes) and shows its output live. **Stop** ends the run cleanly after the current step,
   writing a checkpoint if checkpointing is on; **Kill** stops it immediately.
