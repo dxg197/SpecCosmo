@@ -238,6 +238,10 @@ void FFT_INIT_Derivative( CCTK_ARGUMENTS )
     phi_in = fftw_alloc_complex(alloc_local);
     phi_out = fftw_alloc_complex(alloc_local);
     
+    // Plan before filling the arrays: FFTW_EXHAUSTIVE planning overwrites the input and output
+    // arrays while it times candidate algorithms (FFTW manual, "Planner Flags").
+    plan_forward = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,phi_in,phi_out,MPI_COMM_WORLD,FFTW_FORWARD,FFTW_EXHAUSTIVE);
+    
     for(k = 0; k < local_n0; k++) 
     {
         for(j = 0; j < sizey; j++) 
@@ -250,7 +254,6 @@ void FFT_INIT_Derivative( CCTK_ARGUMENTS )
         }
     }
     
-    plan_forward = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,phi_in,phi_out,MPI_COMM_WORLD,FFTW_FORWARD,FFTW_EXHAUSTIVE);
     fftw_execute(plan_forward);
     
     //  Multiply i*k factor to FFT, create Derivative_SGM
@@ -260,6 +263,11 @@ void FFT_INIT_Derivative( CCTK_ARGUMENTS )
     Derivative_SGM1_out = fftw_alloc_complex(alloc_local);
     Derivative_SGM2_out = fftw_alloc_complex(alloc_local);
     Derivative_SGM3_out = fftw_alloc_complex(alloc_local);   
+    
+    // Plan before filling (see above)
+    plan_backward1 = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM1,Derivative_SGM1_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_EXHAUSTIVE);
+    plan_backward2 = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM2,Derivative_SGM2_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_EXHAUSTIVE);
+    plan_backward3 = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM3,Derivative_SGM3_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_EXHAUSTIVE);
     
     for(k = 0; k < local_n0; k++) 
     {
@@ -325,11 +333,7 @@ void FFT_INIT_Derivative( CCTK_ARGUMENTS )
 
     }
      
-    //  Create Derivative_SGM, compute Inverse FT 
-    
-    plan_backward1 = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM1,Derivative_SGM1_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_EXHAUSTIVE);
-    plan_backward2 = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM2,Derivative_SGM2_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_EXHAUSTIVE);
-    plan_backward3 = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM3,Derivative_SGM3_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_EXHAUSTIVE);
+    //  Compute Inverse FT 
     
     fftw_execute(plan_backward1);
     fftw_execute(plan_backward2);
