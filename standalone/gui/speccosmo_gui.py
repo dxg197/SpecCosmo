@@ -379,8 +379,8 @@ TABS = [
     ("Evolution", ["SpecGRMHD"], "GRMHD / BSSN evolution: derivatives, gauge, resistivity, dark matter, ..."),
     ("Time Integration", ["MoL"], "Method of Lines integrator and adaptive step size control."),
     ("Analysis", ["MHD_Analysis", "NaNChecker"], "Spectra, phase transitions, expansion and safety checks."),
-    ("Output", ["IOUtil", "IOBasic", "CarpetIOScalar", "CarpetIOASCII", "CarpetIOHDF5"],
-     "Output directory, formats (HDF5, XDMF, ASCII, scalars), frequency and checkpointing."),
+    ("Output", ["IOUtil", "IOBasic", "CarpetIOScalar", "CarpetIOASCII", "CarpetIOHDF5", "IOSpectrum"],
+     "Output directory, formats (HDF5, XDMF, ASCII, scalars, power spectra), frequency and checkpointing."),
 ]
 
 IMPORTANT = {  # shown first, in this order
@@ -391,6 +391,7 @@ IMPORTANT = {  # shown first, in this order
     "IOUtil": ["out_dir", "checkpoint_dir", "checkpoint_every", "checkpoint_on_terminate", "recover",
                "recover_dir"],
     "CarpetIOHDF5": ["out_every", "out_vars"],
+    "IOSpectrum": ["out_every", "out_vars", "vectors"],
     "MHD_INIT": ["initial_data", "initial_gauge", "gauge_condition", "initial_mhd"],
     "SpecGRMHD": ["diff", "bound", "slicing"],
     "MoL": ["ODE_Method", "RK_stepsize", "maximum_relative_error"],
@@ -662,7 +663,7 @@ class App(tk.Tk):
         top = ttk.Frame(f)
         top.pack(fill="x")
         ttk.Button(top, text="Refresh", command=self.refresh_results).pack(side="left")
-        ttk.Label(top, text="Scalar and 1D output files in the output directory. HDF5 files (*.h5) open directly "
+        ttk.Label(top, text="Scalar, 1D and spectrum output files. HDF5 files (*.h5) open directly "
                             "in ParaView/VisIt via the *.xmf files, or in Python with h5py.",
                   foreground="#666").pack(side="left", padx=8)
         pw = ttk.PanedWindow(f, orient="horizontal")
@@ -702,9 +703,48 @@ class App(tk.Tk):
             self.status.set("Output directory %s does not exist yet." % d)
             return
         names = sorted(n for n in os.listdir(d) if n.endswith(".asc"))
+        sd = os.path.join(d, "spectra")
+        if os.path.isdir(sd):
+            names += sorted("spectra/" + n for n in os.listdir(sd) if n.endswith(".spectrum.asc"))
         for n in names:
             self.files.insert("end", n)
         self.status.set("%d ASCII output files in %s" % (len(names), d))
+
+    def plot_spectrum(self, path, name):
+        """Power spectra: power per k against k, one curve per output time (at most 8 shown)."""
+        blocks, head = [], None
+        with open(path) as fh:
+            for line in fh:
+                if line.startswith("# iteration"):
+                    w = line.split()
+                    head = {"it": int(w[2]), "time": float(w[4]), "a": float(w[6]), "age": float(w[8])}
+                    blocks.append((head, []))
+                elif blocks and line.strip() and not line.startswith("#"):
+                    blocks[-1][1].append([float(x) for x in line.split()])
+        blocks = [b for b in blocks if b[1] and any(r[6] > 0 for r in b[1])]
+        if not blocks:
+            self.status.set("%s: no nonzero spectrum yet" % name)
+            return
+        if len(blocks) > 8:
+            step = (len(blocks) - 1) / 7.0
+            blocks = [blocks[int(round(i * step))] for i in range(8)]
+        import math
+        for i, (h, rows) in enumerate(blocks):
+            k = [r[3] for r in rows if r[6] > 0 and r[10] > 0]
+            p = [r[6] for r in rows if r[6] > 0 and r[10] > 0]
+            if math.isfinite(h["a"]):
+                label = "a = %.4g (it %d)" % (h["a"], h["it"])
+            else:
+                label = "t = %.4g (it %d)" % (h["time"], h["it"])
+            self.ax.loglog(k, p, ".-", label=label, color=self._cmap(i / max(1, len(blocks) - 1)))
+        self.ax.set_xlabel("k (1 / grid length unit)")
+        self.ax.set_ylabel("power per k")
+        self.ax.set_title(name.split("/")[-1].replace(".spectrum.asc", "") + " (shells inside the Nyquist limit)")
+        self.ax.legend(fontsize=8)
+
+    def _cmap(self, x):
+        import matplotlib
+        return matplotlib.colormaps["viridis"](0.1 + 0.8 * x)
 
     def plot_selected(self):
         if not self.fig or not self.files.curselection():
@@ -713,6 +753,11 @@ class App(tk.Tk):
         path = os.path.join(self.output_dir(), name)
         self.ax.clear()
         try:
+            if name.endswith(".spectrum.asc"):
+                self.plot_spectrum(path, name)
+                self.fig.tight_layout()
+                self.canvas.draw()
+                return
             rows, last_block = [], []
             with open(path) as fh:
                 for line in fh:

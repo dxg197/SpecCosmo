@@ -7,6 +7,7 @@
  *  Checkpoints store global arrays, so a run can be restarted on a different
  *  number of MPI processes.
  */
+#include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
 #include <limits.h>
@@ -25,12 +26,14 @@
 #include "cctki_params.h"
 #include "CoordBase.h"
 #include "util_Table.h"
+#include "speccosmo_spectrum.h"
 
 #define P_IO cctki_par_ioutil_
 #define P_BASIC cctki_par_iobasic_
 #define P_SCALAR cctki_par_carpetioscalar_
 #define P_ASCII cctki_par_carpetioascii_
 #define P_HDF5 cctki_par_carpetiohdf5_
+#define P_SPEC cctki_par_iospectrum_
 
 static char out_dir[PATH_MAX] = ".";
 static char cp_dir[PATH_MAX] = ".";
@@ -746,6 +749,198 @@ static void output_hdf5(cGH *GH) {
   free(glob);
 }
 
+/* ------------------------------------------------------------- spectra */
+/* Scale factor and age of the universe from MHD_Analysis (NaN when that thorn's variables are
+ * absent). They are the values of process 0 (see README note 2). */
+static void cosmic_clock(const cGH *GH, double *a, double *age) {
+  *a = *age = NAN;
+  int va = CCTK_VarIndex("mhd_analysis::aa_out_avg"), vt = CCTK_VarIndex("mhd_analysis::univ_age");
+  const CCTK_REAL *p;
+  if (va >= 0 && (p = CCTK_VarDataPtrI(GH, 0, va))) *a = *p;
+  if (vt >= 0 && (p = CCTK_VarDataPtrI(GH, 0, vt))) *age = *p;
+}
+
+static int already_spectral(const char *name) { /* MHD_Analysis fields that hold spectra */
+  char low[256];
+  snprintf(low, sizeof low, "%s", name);
+  for (char *c = low; *c; c++) *c = (char)tolower((unsigned char)*c);
+  return strstr(low, "psd") || strstr(low, "spec");
+}
+
+/* the name of the vector whose x component is vi (x at position p): b_x_out -> b_out, Polarx -> Polar */
+static void vector_name(const char *comp, int p, char *out, size_t n) {
+  char t[256];
+  snprintf(t, sizeof t, "%s", comp);
+  memmove(t + p, t + p + 1, strlen(t + p + 1) + 1);
+  char *w = t;
+  for (char *r = t; *r; r++)
+    if (!(*r == '_' && w > t && w[-1] == '_')) *w++ = *r;
+  *w = 0;
+  while (w > t && w[-1] == '_') *--w = 0;
+  snprintf(out, n, "%s", t);
+}
+
+static void spectrum_ascii(const cGH *GH, const char *name, const char *what, const sc_spectrum_t *S, double a,
+                           double age) {
+  char dir[PATH_MAX + 16], fn[PATH_MAX + 300];
+  snprintf(dir, sizeof dir, "%s/spectra", out_dir);
+  mkdir_p(dir);
+  snprintf(fn, sizeof fn, "%s/%s.spectrum.asc", dir, name);
+  int isnew;
+  FILE *f = open_out(fn, &isnew);
+  if (!f) CCTKi_Fatal("cannot create or open the output file %s (disk full, quota, or no permission?)", fn);
+  if (isnew) {
+    fprintf(f, "# SpecCosmo power spectrum of %s (%s)\n%s", name, what, created_line);
+    fprintf(f, "# qhat = FFT(q)/N; shell s: (s-1/2) dk <= |k| < (s+1/2) dk; P = V shell_power/mode_count;\n"
+               "# Delta2 = k_mean^3 P/(2 pi^2); longitudinal = |k.qhat|^2/k^2 part of shell_power (vectors).\n"
+               "# k in inverse grid-coordinate units. One block per output time, separated by two blank lines.\n");
+    fprintf(f, "# grid %d x %d x %d, box %.10g x %.10g x %.10g, dk %.10g, smallest Nyquist k %.10g\n", S->n[0],
+            S->n[1], S->n[2], S->L[0], S->L[1], S->L[2], S->dk, S->k_nyquist);
+    fprintf(f, "# columns: 1:k_lower 2:k_upper 3:k_center 4:k_mean 5:mode_count 6:shell_power 7:power_per_k "
+               "8:P 9:Delta2 10:longitudinal 11:trusted\n");
+  }
+  fprintf(f, "\n\n# iteration %d time %.17g scale_factor %.17g age %.17g\n", GH->cctk_iteration, GH->cctk_time, a,
+          age);
+  fprintf(f, "# mean");
+  for (int c = 0; c < S->ncomp; c++) fprintf(f, " %.17g", S->mean[c]);
+  fprintf(f, " mean_square %.17g mean_square_raw %.17g variance %.17g k0_power %.17g parseval_error %.3g\n",
+          S->mean_square, S->mean_square_raw, S->mean_square - S->dc_power, S->dc_power, S->parseval_error);
+  for (int s = 0; s < S->nshells; s++)
+    fprintf(f, "%.10g %.10g %.10g %.10g %.0f %.17g %.17g %.17g %.17g %.17g %d\n", S->k_lower[s], S->k_upper[s],
+            S->k_center[s], S->k_mean[s], S->mode_count[s], S->shell_power[s], S->power_per_k[s], S->P[s],
+            S->Delta2[s], S->longitudinal[s], (int)S->trusted[s]);
+  fclose(f);
+}
+
+static void spectrum_hdf5(const cGH *GH, const char *name, const char *what, const sc_spectrum_t *S, double a,
+                          double age) {
+  char fn[PATH_MAX + 32];
+  snprintf(fn, sizeof fn, "%s/spectra.h5", out_dir);
+  int isnew;
+  hid_t f = h5_open_or_create(fn, &isnew);
+  if (f < 0) CCTKi_Fatal("cannot create or open the output file %s (disk full, quota, or no permission?)", fn);
+  write_global_attrs(f);
+  hid_t g;
+  if (H5Lexists(f, name, H5P_DEFAULT) > 0) g = H5Gopen2(f, name, H5P_DEFAULT);
+  else {
+    g = H5Gcreate2(f, name, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+    h5_attr_string(g, "quantity", what);
+    h5_attr_string(g, "columns", "k_lower k_upper k_center k_mean mode_count shell_power power_per_k P Delta2 "
+                                 "longitudinal trusted");
+    h5_attr_int(g, "grid", 3, S->n);
+    h5_attr_double(g, "box", 3, S->L);
+    h5_attr_double(g, "dk", 1, &S->dk);
+    h5_attr_double(g, "k_nyquist", 1, &S->k_nyquist);
+  }
+  char dname[64];
+  snprintf(dname, sizeof dname, "it=%010d", GH->cctk_iteration);
+  H5E_BEGIN_TRY { H5Ldelete(g, dname, H5P_DEFAULT); } H5E_END_TRY;
+  hsize_t dims[2] = {(hsize_t)S->nshells, 11};
+  double *buf = malloc(sizeof(double) * 11 * (S->nshells ? S->nshells : 1));
+  const double *cols[11] = {S->k_lower, S->k_upper, S->k_center, S->k_mean, S->mode_count, S->shell_power,
+                            S->power_per_k, S->P, S->Delta2, S->longitudinal, S->trusted};
+  for (int s = 0; s < S->nshells; s++)
+    for (int c = 0; c < 11; c++) buf[11 * s + c] = cols[c][s];
+  hid_t sp = H5Screate_simple(2, dims, NULL);
+  hid_t d = H5Dcreate2(g, dname, H5T_NATIVE_DOUBLE, sp, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+  H5Dwrite(d, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, H5P_DEFAULT, buf);
+  h5_attr_int(d, "iteration", 1, &GH->cctk_iteration);
+  h5_attr_double(d, "time", 1, &GH->cctk_time);
+  h5_attr_double(d, "scale_factor", 1, &a);
+  h5_attr_double(d, "age", 1, &age);
+  h5_attr_double(d, "mean", S->ncomp, S->mean);
+  h5_attr_double(d, "mean_square", 1, &S->mean_square);
+  h5_attr_double(d, "mean_square_raw", 1, &S->mean_square_raw);
+  h5_attr_double(d, "k0_power", 1, &S->dc_power);
+  h5_attr_double(d, "parseval_error", 1, &S->parseval_error);
+  H5Dclose(d);
+  H5Sclose(sp);
+  free(buf);
+  H5Gclose(g);
+  H5Fclose(f);
+}
+
+static void output_spectra(cGH *GH) {
+  int vis[CCTKI_MAX_VARS], nvi = 0;
+  const char *list = P_SPEC.out_vars && *P_SPEC.out_vars ? P_SPEC.out_vars : P_HDF5.out_vars;
+  int implicit = !(P_SPEC.out_vars && *P_SPEC.out_vars);
+  CCTKi_ResolveVarOrGroupList(list, vis, &nvi, CCTKI_MAX_VARS);
+  int n = 0;
+  for (int v = 0; v < nvi; v++) { /* real grid functions only */
+    int vi = vis[v];
+    if (CCTK_GroupTypeFromVarI(vi) != CCTK_GF || CCTK_VarTypeI(vi) != CCTK_VARIABLE_REAL) continue;
+    if (implicit && already_spectral(short_name(vi))) continue;
+    vis[n++] = vi;
+  }
+  double a, age;
+  cosmic_clock(GH, &a, &age);
+  char *used = calloc(n ? n : 1, 1);
+  for (int v = 0; v < n; v++) {
+    if (used[v]) continue;
+    int trip[3] = {vis[v], -1, -1}, pos = -1;
+    if (P_SPEC.vectors) { /* is this the x component of a vector? */
+      const char *nm = short_name(vis[v]);
+      int grp = CCTK_GroupIndexFromVarI(vis[v]);
+      for (int p = 0; nm[p] && pos < 0; p++) {
+        if (nm[p] != 'x') continue;
+        /* a component suffix, not a tensor index: gxx_diff and gxy_diff are not a vector */
+        if (p > 0 && strchr("xyz", nm[p - 1])) continue;
+        if (nm[p + 1] && nm[p + 1] != '_') continue;
+        int w[2] = {-1, -1};
+        for (int c = 0; c < 2; c++) {
+          char t[256];
+          snprintf(t, sizeof t, "%s", nm);
+          t[p] = c ? 'z' : 'y';
+          for (int u = 0; u < n; u++)
+            if (!used[u] && u != v && CCTK_GroupIndexFromVarI(vis[u]) == grp && !strcmp(short_name(vis[u]), t))
+              w[c] = u;
+        }
+        if (w[0] >= 0 && w[1] >= 0) {
+          pos = p;
+          trip[1] = vis[w[0]];
+          trip[2] = vis[w[1]];
+          used[w[0]] = used[w[1]] = 1;
+        }
+      }
+    }
+    used[v] = 1;
+    sc_spectrum_t S;
+    char name[300], what[600];
+    if (pos >= 0) {
+      char vn[256];
+      vector_name(short_name(trip[0]), pos, vn, sizeof vn);
+      snprintf(what, sizeof what, "vector (%s, %s, %s): sum of the component powers", short_name(trip[0]),
+               short_name(trip[1]), short_name(trip[2]));
+      if (SC_Spectrum(GH, trip, 3, SC_SPEC_VECTOR, P_SPEC.subtract_mean, &S) && rank == 0) {
+        if (P_SPEC.ascii) spectrum_ascii(GH, vn, what, &S, a, age);
+        if (P_SPEC.hdf5) spectrum_hdf5(GH, vn, what, &S, a, age);
+      }
+      SC_SpectrumFree(&S);
+      if (P_SPEC.vector_magnitude) {
+        snprintf(name, sizeof name, "%s_magnitude", vn);
+        snprintf(what, sizeof what, "magnitude |(%s, %s, %s)|", short_name(trip[0]), short_name(trip[1]),
+                 short_name(trip[2]));
+        if (SC_Spectrum(GH, trip, 3, SC_SPEC_MAGNITUDE, P_SPEC.subtract_mean, &S) && rank == 0) {
+          if (P_SPEC.ascii) spectrum_ascii(GH, name, what, &S, a, age);
+          if (P_SPEC.hdf5) spectrum_hdf5(GH, name, what, &S, a, age);
+        }
+        SC_SpectrumFree(&S);
+      }
+      if (!P_SPEC.component_spectra) continue;
+    }
+    for (int c = 0; c < (pos >= 0 ? 3 : 1); c++) {
+      file_var_name(trip[c], name, sizeof name);
+      snprintf(what, sizeof what, "scalar %s", CCTKi_vars[trip[c]].fullname);
+      if (SC_Spectrum(GH, &trip[c], 1, SC_SPEC_SCALAR, P_SPEC.subtract_mean, &S) && rank == 0) {
+        if (P_SPEC.ascii) spectrum_ascii(GH, name, what, &S, a, age);
+        if (P_SPEC.hdf5) spectrum_hdf5(GH, name, what, &S, a, age);
+      }
+      SC_SpectrumFree(&S);
+    }
+  }
+  free(used);
+}
+
 /* --------------------------------------------------------------- driver */
 void CCTKi_OutputGH(cGH *GH) {
   static int last_it = -1;
@@ -757,6 +952,7 @@ void CCTKi_OutputGH(cGH *GH) {
   if (due(GH, P_ASCII.out2D_every)) output_2d(GH);
   if (due(GH, P_ASCII.out3D_every)) output_3d_ascii(GH);
   if (due(GH, P_HDF5.out_every)) output_hdf5(GH);
+  if (P_SPEC.out_every == -1 ? due(GH, P_HDF5.out_every) : due(GH, P_SPEC.out_every)) output_spectra(GH);
   if (due(GH, P_BASIC.outInfo_every)) output_info(GH);
 }
 

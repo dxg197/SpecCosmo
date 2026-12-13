@@ -44,6 +44,11 @@ THORN_INFO = {
                      "the whole grid (3-D).",
     "CarpetIOScalar": "Cactus infrastructure, replaced. Time series of reductions (minimum, maximum, "
                       "average, norms) of grid variables, as text.",
+    "IOSpectrum": "SpecCosmo output (not from Cactus). Shell-averaged Fourier power spectra of the HDF5 "
+                  "output variables, written whenever HDF5 output is written: spectra/<name>.spectrum.asc "
+                  "(one block per output time) and spectra.h5. x, y, z components of a vector (e.g. "
+                  "b_x_out, b_y_out, b_z_out) give one vector spectrum, split into longitudinal and "
+                  "transverse parts. Each spectrum records the time, scale factor and age of the universe.",
     "NaNChecker": "Cactus infrastructure, replaced. Stops (or warns) when a variable becomes NaN.",
     "CarpetLib": "Cactus infrastructure; accepted for compatibility only.",
     "CarpetRegrid2": "Cactus infrastructure (mesh refinement); accepted for compatibility only.",
@@ -152,6 +157,7 @@ list of variables:
   CarpetIOASCII  1-D/2-D/3-D text output
   CarpetIOScalar time series of reductions (min, max, average, norms)
   IOBasic        progress lines on the screen
+  IOSpectrum     power spectra of the HDF5 variables (SpecCosmo's own, not from Cactus)
 IOUtil::out_every is the default frequency for all of them (-1 = off). A checkpoint \
 (IOUtil::checkpoint_every, checkpoint_on_terminate) saves the complete state in an HDF5 file; \
 IOUtil::recover continues a run from it, also on a different number of processes.

@@ -250,6 +250,7 @@ All files go to `IO::out_dir` (`$parfile` is replaced by the parameter file's na
 | `IOASCII::out1D_*`, `out2D_*`, `out3D_*` | `var.x.asc`, `.y`, `.z`, `.d`; `var.xy.asc`, …; `var.xyz.asc` | CarpetIOASCII |
 | `IOASCII::out0D_*` | `var..asc` | CarpetIOASCII 0D |
 | `IOBasic::outInfo_*` | screen | table of reductions per iteration |
+| `IOSpectrum::*` | `spectra/name.spectrum.asc`, `spectra.h5` | shell-averaged power spectra (below) |
 
 Reductions follow CarpetReduce conventions: all grid points are included, and the outermost layer
 in each direction has weight ½. The spectral routines rely on this convention to compute the box
@@ -258,6 +259,45 @@ size from the coordinate range.
 The output directory also receives a copy of the parameter file and `parameters-effective.par`
 (every parameter's value). HDF5 files contain all parameters in
 `/Parameters and Global Attributes/All Parameters`.
+
+### Power spectra
+
+Whenever HDF5 output is written (`IOSpectrum::out_every = -1`, the default; a number sets its own
+frequency, 0 turns it off), every HDF5 output variable also gets its Fourier power spectrum,
+averaged over spherical shells in k. `IOSpectrum::out_vars` chooses other variables; by default
+variables that already hold spectra (`*_PSD`, `*spec*`) are skipped. The x, y, z components of a
+vector in the same group (`b_x_out, b_y_out, b_z_out`, `Polarx, Polary, Polarz`, `bb_x, ...`) give
+one spectrum of the vector (`b_out`), the sum of the component powers, split into a longitudinal
+part |k·V̂|²/k² (compressive flow; for a magnetic field it measures div B) and the rest;
+`component_spectra` and `vector_magnitude` add the components' and |V|'s own spectra.
+
+The conventions are those of the `carpet_magnetic_spectrum` tool. With q̂ = FFT(q)/N (mean
+subtracted unless `subtract_mean = "no"`), box volume V and shell width dk = 2π/L:
+
+| Column | Meaning |
+|---|---|
+| `k_lower`, `k_upper`, `k_center`, `k_mean` | shell (s−½)dk ≤ \|k\| < (s+½)dk; mode-weighted mean k |
+| `mode_count` | number of signed Fourier modes in the shell |
+| `shell_power` | Σ \|q̂\|² over the shell (vectors: over the components) |
+| `power_per_k` | shell_power / dk (sums to the variance when multiplied by dk) |
+| `P` | V · shell_power / mode_count (units q² length³) |
+| `Delta2` | k_mean³ P / (2π²), power per logarithmic k |
+| `longitudinal` | the part of shell_power along k (vectors) |
+| `trusted` | 1 if the shell lies inside the smallest axis Nyquist limit |
+
+k is in inverse grid-coordinate units. Each block of the text file starts with the iteration, time,
+scale factor and age of the universe (from MHD_Analysis), the mean, mean square, variance and a
+Parseval check (sum of all shell powers + k = 0 power − mean square, relative; ≈1e-12). The
+same data are in `spectra.h5`: one group per field, one dataset `it=NNNNNNNNNN` per output with
+these columns and the same values as attributes. Each process transforms its own slab
+(FFTW-MPI), so spectra cost about as much as a few spectral derivatives.
+
+Checked against an independent numpy calculation from the 3D HDF5 output (32³ Biermann test:
+shell powers agree to 3e-15, mode counts exactly, the longitudinal part to 3e-16 in trusted
+shells) and across 1, 2 and 4 processes (2e-13). The `carpet_magnetic_spectrum` tool reads the
+same run's HDF5 files directly; given the same shell edges (its default shells are [0, dk′),
+[dk′, 2dk′), … with dk′ chosen to end at the corner of the cube), its shell powers, P and Δ²
+agree with these to 1e-14, for |B| and for the vector (b_x_out, b_y_out, b_z_out).
 
 **Bit-reproducible runs.** `MHD_INIT::FFT_INIT_START` plans the FFTs with `FFTW_EXHAUSTIVE`,
 which chooses algorithms by timing them, and writes the choice to `fftw.wis`. Two runs can therefore

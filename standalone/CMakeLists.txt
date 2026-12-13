@@ -86,6 +86,7 @@ endif()
 add_library(speccosmo_runtime STATIC
   runtime/src/flesh.c runtime/src/params.c runtime/src/schedule.c runtime/src/grid.c
   runtime/src/util.c runtime/src/reduce.c runtime/src/io.c runtime/src/fortran.c runtime/src/specderiv.c
+  runtime/src/spectrum.c
   runtime/src/gpu.c
   runtime/fortran/cctk_Parameter.F90
   ${GEN}/common/cctki_params.c ${GEN}/common/cctki_thorns.c ${GEN}/common/cctki_aliases.c)
