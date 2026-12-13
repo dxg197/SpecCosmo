@@ -1,0 +1,16 @@
+private:
+CCTK_INT outScalar_every "Write scalar time series every N iterations (-1 = use IO::out_every)"
+{
+  -1:* :: ""
+} -1
+STRING outScalar_vars "Variables for scalar (0D reduction) output"
+{
+  ".*" :: "Space-separated list"
+} ""
+STRING outScalar_reductions "Reductions to output"
+{
+  ".*" :: "minimum maximum average norm1 norm2 norm_inf sum count"
+} "minimum maximum norm1 norm2 average"
+BOOLEAN one_file_per_group "Write one file per group instead of per variable"
+{
+} "no"

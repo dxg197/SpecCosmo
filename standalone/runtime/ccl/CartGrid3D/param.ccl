@@ -1,0 +1,56 @@
+# Cartesian grid set-up (same semantics as CactusBase/CartGrid3D)
+restricted:
+
+KEYWORD type "How to determine the grid spacing"
+{
+  "byrange"   :: "Specify the coordinate range; dx = (xmax-xmin)/(global_nx-1)"
+  "byspacing" :: "Specify the grid spacing; grid is centred on the origin"
+  "box"       :: "Unit box: range -0.5 .. 0.5"
+} "box"
+
+KEYWORD domain "Domain symmetry (only full is supported)"
+{
+  "full" :: "Full domain, no symmetry planes"
+} "full"
+
+CCTK_REAL xmin "Lower x coordinate (byrange)"
+{
+  *:* :: "Any value"
+} -1.0
+CCTK_REAL xmax "Upper x coordinate (byrange)"
+{
+  *:* :: "Any value"
+} 1.0
+CCTK_REAL ymin "Lower y coordinate (byrange)"
+{
+  *:* :: "Any value"
+} -1.0
+CCTK_REAL ymax "Upper y coordinate (byrange)"
+{
+  *:* :: "Any value"
+} 1.0
+CCTK_REAL zmin "Lower z coordinate (byrange)"
+{
+  *:* :: "Any value"
+} -1.0
+CCTK_REAL zmax "Upper z coordinate (byrange)"
+{
+  *:* :: "Any value"
+} 1.0
+
+CCTK_REAL dxyz "Grid spacing in all directions (byspacing)"
+{
+  0:* :: "Positive"
+} 0.0
+CCTK_REAL dx "Grid spacing in x (byspacing, overrides dxyz)"
+{
+  0:* :: "Positive"
+} 0.0
+CCTK_REAL dy "Grid spacing in y (byspacing, overrides dxyz)"
+{
+  0:* :: "Positive"
+} 0.0
+CCTK_REAL dz "Grid spacing in z (byspacing, overrides dxyz)"
+{
+  0:* :: "Positive"
+} 0.0

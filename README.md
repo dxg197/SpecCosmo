@@ -31,6 +31,22 @@ appropriate `.cfg` file as the options file:
     --optionlist "Config Files/<machine>.cfg"
 ```
 
+## Standalone application (no Cactus needed)
+
+`standalone/` builds the same thorns, unmodified, into a self-contained MPI program for macOS and
+Linux clusters. It has a graphical interface for setting parameters, running locally and writing
+SLURM/PBS job scripts, and writes HDF5 (with XDMF for ParaView/VisIt) as well as the familiar
+Carpet ASCII output, with HDF5 checkpoint/restart. Existing `.par` files work unchanged.
+
+```
+cd standalone
+./build.sh
+python3 gui/speccosmo_gui.py
+```
+
+See [`standalone/README.md`](standalone/README.md) for requirements, cluster use, output
+formats, validation against the Cactus build and notes on the physics code.
+
 ## License
 
 `MoL` is distributed under the GNU GPL v2 (see `MoL/COPYRIGHT`). The remaining

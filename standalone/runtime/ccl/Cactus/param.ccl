@@ -1,0 +1,58 @@
+# Flesh parameters (subset of the Cactus flesh, same names and meaning)
+restricted:
+
+KEYWORD terminate "Condition on which to terminate evolution loop"
+{
+  "never"     :: "Never terminate"
+  "iteration" :: "Terminate after cctk_itlast iterations"
+  "time"      :: "Terminate when cctk_time reaches cctk_final_time"
+  "runtime"   :: "Terminate after max_runtime minutes of wall time"
+  "any"       :: "Terminate when any of iteration, time or runtime is reached"
+  "all"       :: "Terminate when all of iteration, time and runtime are reached"
+  "either"    :: "Terminate on iteration or time (deprecated, same as any)"
+  "both"      :: "Terminate on iteration and time (deprecated)"
+} "iteration"
+
+CCTK_INT cctk_itlast "Final iteration number"
+{
+  *:* :: "Any integer"
+} 10
+
+CCTK_REAL cctk_initial_time "Initial time for evolution"
+{
+  *:* :: "Any value"
+} 0.0
+
+CCTK_REAL cctk_final_time "Final time for evolution"
+{
+  *:* :: "Any value"
+} -1.0
+
+CCTK_REAL max_runtime "Terminate evolution loop after this many minutes of wall time"
+{
+  0:* :: "Zero means unlimited"
+} 0.0
+
+KEYWORD cctk_timer_output "Print timing information at the end of the run"
+{
+  "off"  :: "No timer output"
+  "full" :: "Detailed per-routine timer output"
+} "off"
+
+KEYWORD presync_mode "Presync mode (only 'off' is supported by the standalone driver)"
+{
+  "off"           :: "Off"
+  "mixed-error"   :: "Accepted for compatibility; treated as off"
+  "mixed-warn"    :: "Accepted for compatibility; treated as off"
+  "presync-only"  :: "Accepted for compatibility; treated as off"
+  "warn-only"     :: "Accepted for compatibility; treated as off"
+} "off"
+
+BOOLEAN cctk_show_schedule "Print the schedule tree at startup"
+{
+} "yes"
+
+STRING cctk_run_title "Description of this simulation"
+{
+  ".*" :: "Any string"
+} ""

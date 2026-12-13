@@ -1,0 +1,13 @@
+restricted:
+BOOLEAN periodic "Periodic boundaries in all directions"
+{
+} "no"
+BOOLEAN periodic_x "Periodic in x"
+{
+} "no"
+BOOLEAN periodic_y "Periodic in y"
+{
+} "no"
+BOOLEAN periodic_z "Periodic in z"
+{
+} "no"

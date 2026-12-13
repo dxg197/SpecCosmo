@@ -1,0 +1,8 @@
+implements: grid
+
+public:
+
+CCTK_REAL coordinates TYPE=GF timelevels=1
+{
+  x, y, z, r
+} "Cartesian coordinates"

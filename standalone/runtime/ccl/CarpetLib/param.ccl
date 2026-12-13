@@ -1,0 +1,4 @@
+private:
+BOOLEAN poison_new_memory "Compatibility only (no effect)"
+{
+} "no"
