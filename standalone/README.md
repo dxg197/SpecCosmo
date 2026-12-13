@@ -178,7 +178,9 @@ speccosmo_remote.py stop <job> ; speccosmo_remote.py fetch <job> ./results ; spe
 ```
 
 Tested against a single-node Slurm installation (Ubuntu 24.04, aarch64) in a container: build
-with Ubuntu's own packages and with the conda-forge toolchain, submission, status, log, fetch.
+with Ubuntu's own packages and with the conda-forge toolchain, submission on 2 processes, status,
+log, clean stop and resume from the checkpoint, cancel, fetch, and submission from the GUI. The
+container recipe is in `tests/remote-slurm/`.
 
 ## Output
 
