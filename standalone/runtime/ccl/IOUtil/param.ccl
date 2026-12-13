@@ -1,0 +1,49 @@
+restricted:
+STRING out_dir "Output directory ($parfile is replaced by the parameter file base name)"
+{
+  ".+" :: "Directory"
+} "$parfile"
+CCTK_INT out_every "Default output frequency for all IO methods (-1 = off)"
+{
+  -1:* :: ""
+} -1
+STRING checkpoint_dir "Checkpoint directory"
+{
+  ".+" :: "Directory"
+} "$parfile"
+CCTK_INT checkpoint_every "Checkpoint every N iterations (-1 = never)"
+{
+  -1:* :: ""
+} -1
+CCTK_REAL checkpoint_every_walltime_hours "Checkpoint every N hours of wall time (-1 = never)"
+{
+  -1:* :: ""
+} -1
+CCTK_INT checkpoint_keep "Number of checkpoint files to keep (-1 = all)"
+{
+  -1:* :: ""
+} 1
+BOOLEAN checkpoint_on_terminate "Checkpoint at the end of the run"
+{
+} "no"
+BOOLEAN checkpoint_ID "Checkpoint the initial data"
+{
+} "no"
+KEYWORD recover "Recover from a checkpoint"
+{
+  "no"     :: "Start from initial data"
+  "auto"   :: "Recover from the newest checkpoint in recover_dir if one exists"
+  "manual" :: "Recover from recover_dir/recover_file"
+} "no"
+STRING recover_dir "Directory to look for checkpoints in"
+{
+  ".+" :: "Directory"
+} "$parfile"
+STRING recover_file "Checkpoint file name (for recover = manual)"
+{
+  ".*" :: "File name"
+} "checkpoint.chkpt"
+CCTK_INT out_precision "Significant digits in ASCII output"
+{
+  1:17 :: ""
+} 15

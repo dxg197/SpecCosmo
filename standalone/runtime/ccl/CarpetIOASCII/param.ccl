@@ -1,0 +1,45 @@
+private:
+CCTK_INT out0D_every "0D (point) ASCII output every N iterations (-1 = off)"
+{
+  -1:* :: ""
+} -1
+STRING out0D_vars "Variables for 0D ASCII output"
+{
+  ".*" :: "Space-separated list"
+} ""
+CCTK_INT out1D_every "1D ASCII line output every N iterations (-1 = use IO::out_every)"
+{
+  -1:* :: ""
+} -1
+STRING out1D_vars "Variables for 1D ASCII output"
+{
+  ".*" :: "Space-separated list"
+} ""
+BOOLEAN out1D_x "Write lines along x"
+{
+} "yes"
+BOOLEAN out1D_y "Write lines along y"
+{
+} "yes"
+BOOLEAN out1D_z "Write lines along z"
+{
+} "yes"
+BOOLEAN out1D_d "Write the diagonal"
+{
+} "yes"
+CCTK_INT out2D_every "2D ASCII plane output every N iterations (-1 = use IO::out_every)"
+{
+  -1:* :: ""
+} -1
+STRING out2D_vars "Variables for 2D ASCII output"
+{
+  ".*" :: "Space-separated list"
+} ""
+CCTK_INT out3D_every "3D ASCII output every N iterations (-1 = use IO::out_every)"
+{
+  -1:* :: ""
+} -1
+STRING out3D_vars "Variables for 3D ASCII output"
+{
+  ".*" :: "Space-separated list"
+} ""

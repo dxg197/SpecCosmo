@@ -1,0 +1,25 @@
+private:
+CCTK_INT out_every "3D HDF5 output every N iterations (-1 = use IO::out_every)"
+{
+  -1:* :: ""
+} -1
+STRING out_vars "Variables for 3D HDF5 output"
+{
+  ".*" :: "Space-separated list"
+} ""
+BOOLEAN one_file_per_group "Write one file per group instead of per variable"
+{
+} "no"
+BOOLEAN output_xdmf "Also write an XDMF (.xmf) index for ParaView/VisIt"
+{
+} "yes"
+BOOLEAN output_ghost_points "Include outer ghost/boundary points in HDF5 output (Carpet does)"
+{
+} "yes"
+CCTK_INT compression_level "gzip compression level for datasets (0 = none)"
+{
+  0:9 :: ""
+} 0
+BOOLEAN checkpoint "Use HDF5 for checkpointing"
+{
+} "yes"

@@ -1,0 +1,5 @@
+private:
+CCTK_INT regrid_every "Compatibility only (no mesh refinement)"
+{
+  *:* :: ""
+} -1
