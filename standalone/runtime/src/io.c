@@ -677,7 +677,7 @@ static void output_hdf5(cGH *GH) {
     snprintf(fn, sizeof fn, "%s/%s", out_dir, base);
     int isnew;
     hid_t f = h5_open_or_create(fn, &isnew);
-    if (f < 0) { fprintf(stderr, "speccosmo: cannot write %s\n", fn); continue; }
+    if (f < 0) CCTKi_Fatal("cannot create or open the output file %s (disk full, quota, or no permission?)", fn);
     write_global_attrs(f);
     const int *n = GH->cctk_gsh;
     int ng = P_HDF5.output_ghost_points ? 0 : GH->cctk_nghostzones[0];
@@ -805,7 +805,7 @@ int CCTKi_Checkpoint(cGH *GH, const char *reason) {
     snprintf(fn, sizeof fn, "%s/checkpoint.it%d.h5", cp_dir, GH->cctk_iteration);
     snprintf(tmpfn, sizeof tmpfn, "%s.tmp", fn);
     f = H5Fcreate(tmpfn, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
-    if (f < 0) fprintf(stderr, "speccosmo: cannot create checkpoint %s\n", tmpfn);
+    if (f < 0) CCTKi_Fatal("cannot create the checkpoint file %s (disk full, quota, or no permission?)", tmpfn);
     printf("INFO (IO): writing checkpoint (%s) at iteration %d to %s\n", reason, GH->cctk_iteration, fn);
     fflush(stdout);
     hid_t g = H5Gcreate2(f, "meta", H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
