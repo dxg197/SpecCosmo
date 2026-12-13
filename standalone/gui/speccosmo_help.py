@@ -93,8 +93,11 @@ running. For a cluster, use "Run on a remote computer" (see the Remote runs tab)
 cluster job script.
 
 4. Look at the results.
-   The Results tab lists the output files and can plot scalar time series. 3-D HDF5 output opens \
-in ParaView or VisIt through the .xmf files next to it.
+   The Results tab lists the output files and plots scalar time series and power spectra. 3-D \
+HDF5 output opens in ParaView or VisIt through the .xmf files next to it, and in Python with \
+kuibit (SimDir("output_directory")) or h5py. IOHDF5::out_when writes output at chosen times, \
+scale factors or ages instead of every N iterations; cosmology.asc maps iterations to time, \
+scale factor and age.
 
 TIPS
 • Memory grows with the number of grid points: about 2 GB at 64³ and 16 GB at 128³.

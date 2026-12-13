@@ -390,7 +390,7 @@ IMPORTANT = {  # shown first, in this order
     "Time": ["timestep_method", "timestep", "dtfac"],
     "IOUtil": ["out_dir", "checkpoint_dir", "checkpoint_every", "checkpoint_on_terminate", "recover",
                "recover_dir"],
-    "CarpetIOHDF5": ["out_every", "out_vars"],
+    "CarpetIOHDF5": ["out_every", "out_vars", "out_when", "out_at", "out_dlog", "xdmf_time"],
     "IOSpectrum": ["out_every", "out_vars", "vectors"],
     "MHD_INIT": ["initial_data", "initial_gauge", "gauge_condition", "initial_mhd"],
     "SpecGRMHD": ["diff", "bound", "slicing"],

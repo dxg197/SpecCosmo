@@ -43,6 +43,7 @@ static int recovering = 0;
 static char created_line[512];
 
 const char *CCTKi_OutDir(void) { return out_dir; }
+static void cosmic_clock(const cGH *GH, double *a, double *age);
 
 /* ------------------------------------------------------------- helpers */
 static void expand_parfile(const char *in, char *out, size_t n) {
@@ -515,7 +516,8 @@ static void output_0d(cGH *GH) {
 /* --------------------------------------------------------------- HDF5 */
 static void h5_attr_int(hid_t obj, const char *name, int n, const int *v) {
   hsize_t dims = (hsize_t)n;
-  hid_t sp = H5Screate_simple(1, &dims, NULL);
+  /* one value: a scalar attribute, as Carpet writes them (kuibit and other readers expect that) */
+  hid_t sp = n == 1 ? H5Screate(H5S_SCALAR) : H5Screate_simple(1, &dims, NULL);
   hid_t a = H5Acreate2(obj, name, H5T_NATIVE_INT, sp, H5P_DEFAULT, H5P_DEFAULT);
   H5Awrite(a, H5T_NATIVE_INT, v);
   H5Aclose(a);
@@ -524,7 +526,8 @@ static void h5_attr_int(hid_t obj, const char *name, int n, const int *v) {
 
 static void h5_attr_double(hid_t obj, const char *name, int n, const double *v) {
   hsize_t dims = (hsize_t)n;
-  hid_t sp = H5Screate_simple(1, &dims, NULL);
+  /* one value: a scalar attribute, as Carpet writes them (kuibit and other readers expect that) */
+  hid_t sp = n == 1 ? H5Screate(H5S_SCALAR) : H5Screate_simple(1, &dims, NULL);
   hid_t a = H5Acreate2(obj, name, H5T_NATIVE_DOUBLE, sp, H5P_DEFAULT, H5P_DEFAULT);
   H5Awrite(a, H5T_NATIVE_DOUBLE, v);
   H5Aclose(a);
@@ -635,6 +638,16 @@ static void xdmf_add(const cGH *GH, int vi, const char *h5name, const char *link
   }
   x->it[x->n] = GH->cctk_iteration;
   x->time[x->n] = GH->cctk_time;
+  if (CCTK_Equals(P_HDF5.xdmf_time, "scale_factor") || CCTK_Equals(P_HDF5.xdmf_time, "age")) {
+    double a, age;
+    cosmic_clock(GH, &a, &age);
+    double t = CCTK_Equals(P_HDF5.xdmf_time, "age") ? age : a;
+    if (isfinite(t)) x->time[x->n] = t;
+    else {
+      static int warned = 0;
+      if (!warned++) CCTK_VWarn(1, __LINE__, __FILE__, "IOHDF5", "xdmf_time = \"%s\" needs MHD_Analysis; using the simulation time", P_HDF5.xdmf_time);
+    }
+  }
   for (int d = 0; d < 3; d++) { x->origin[x->n][d] = GH->cctk_origin_space[d]; x->delta[x->n][d] = GH->cctk_delta_space[d]; }
   x->n++;
   char fn[PATH_MAX + 512], vn[256];
@@ -728,6 +741,12 @@ static void output_hdf5(cGH *GH) {
     h5_attr_int(d, "level", 1, &level);
     h5_attr_int(d, "timestep", 1, &GH->cctk_iteration);
     h5_attr_double(d, "time", 1, &GH->cctk_time);
+    {
+      double ca, cage;
+      cosmic_clock(GH, &ca, &cage);
+      if (isfinite(ca)) h5_attr_double(d, "scale_factor", 1, &ca);
+      if (isfinite(cage)) h5_attr_double(d, "age", 1, &cage);
+    }
     h5_attr_int(d, "group_timelevel", 1, &tl);
     h5_attr_int(d, "carpet_mglevel", 1, &ml);
     h5_attr_int(d, "cctk_bbox", 6, bbox);
@@ -941,6 +960,54 @@ static void output_spectra(cGH *GH) {
   free(used);
 }
 
+/* HDF5 output (and the spectra that follow it) every out_every iterations, or at values of the
+ * scale factor or the age: listed in out_at, or each time ln(a) or ln(age) passes a multiple of
+ * out_dlog. The state is the previous iteration's value, so a run restarted from a checkpoint
+ * continues the same sequence. */
+static int hdf5_due(cGH *GH) {
+  if (CCTK_Equals(P_HDF5.out_when, "iteration")) return due(GH, P_HDF5.out_every);
+  int use_age = CCTK_Equals(P_HDF5.out_when, "age"), use_time = CCTK_Equals(P_HDF5.out_when, "time");
+  double a, age;
+  cosmic_clock(GH, &a, &age);
+  double x = use_time ? GH->cctk_time : use_age ? age : a;
+  if (use_time && !(x > 0)) CCTKi_Fatal("IOHDF5::out_when = \"time\" needs a positive time (cctk_time is %g)", x);
+  if (!(isfinite(x) && x > 0))
+    CCTKi_Fatal("IOHDF5::out_when = \"%s\" needs a positive %s from MHD_Analysis (mhd_analysis::%s is %g)",
+                P_HDF5.out_when, use_age ? "age" : "scale factor", use_age ? "univ_age" : "aa_out_avg", x);
+  static double prev = NAN;
+  int write = 0;
+  if (P_HDF5.out_at && *P_HDF5.out_at) {
+    const char *p = P_HDF5.out_at;
+    char *end;
+    for (double v = strtod(p, &end); end != p; p = end, v = strtod(p, &end))
+      if (isfinite(prev) ? (prev < v && v <= x) : 0) write = 1;
+  } else {
+    if (!(P_HDF5.out_dlog > 0)) CCTKi_Fatal("IOHDF5::out_when = \"%s\" needs out_at or out_dlog > 0", P_HDF5.out_when);
+    if (isfinite(prev) && floor(log(x) / P_HDF5.out_dlog) != floor(log(prev) / P_HDF5.out_dlog)) write = 1;
+  }
+  if (!isfinite(prev) && GH->cctk_iteration == 0) write = 1; /* the initial data */
+  prev = x;
+  return write;
+}
+
+/* iteration, time, scale factor and age at every step, to map any output to a or age */
+static void output_cosmology(const cGH *GH) {
+  double a, age;
+  cosmic_clock(GH, &a, &age);
+  if (rank != 0 || (!isfinite(a) && !isfinite(age))) return;
+  char fn[PATH_MAX + 32];
+  snprintf(fn, sizeof fn, "%s/cosmology.asc", out_dir);
+  int isnew;
+  FILE *f = open_out(fn, &isnew);
+  if (!f) CCTKi_Fatal("cannot create or open the output file %s (disk full, quota, or no permission?)", fn);
+  if (isnew)
+    fprintf(f, "# SpecCosmo: scale factor (mhd_analysis::aa_out_avg) and age of the universe in seconds "
+               "(mhd_analysis::univ_age) at every iteration\n%s# 1:iteration 2:time 3:scale_factor 4:age\n",
+            created_line);
+  fprintf(f, "%d %.17g %.17g %.17g\n", GH->cctk_iteration, GH->cctk_time, a, age);
+  fclose(f);
+}
+
 /* --------------------------------------------------------------- driver */
 void CCTKi_OutputGH(cGH *GH) {
   static int last_it = -1;
@@ -951,8 +1018,10 @@ void CCTKi_OutputGH(cGH *GH) {
   if (due(GH, P_ASCII.out1D_every)) output_1d(GH);
   if (due(GH, P_ASCII.out2D_every)) output_2d(GH);
   if (due(GH, P_ASCII.out3D_every)) output_3d_ascii(GH);
-  if (due(GH, P_HDF5.out_every)) output_hdf5(GH);
-  if (P_SPEC.out_every == -1 ? due(GH, P_HDF5.out_every) : due(GH, P_SPEC.out_every)) output_spectra(GH);
+  int h5 = hdf5_due(GH);
+  if (h5) output_hdf5(GH);
+  if (P_SPEC.out_every == -1 ? h5 : due(GH, P_SPEC.out_every)) output_spectra(GH);
+  output_cosmology(GH);
   if (due(GH, P_BASIC.outInfo_every)) output_info(GH);
 }
 
