@@ -36,17 +36,14 @@ typedef struct {
   const char *src[10]; /* which input's transform the outputs of in[i] are computed from */
 } kind_t;
 
-/* Tensor: the original's backward transforms for yx, zx, zy reuse the xy, xz, yz buffers, so the
- * yx, zx, zy outputs are the zeros their own buffers were initialized with, and the derivatives of
- * those components come out as zero. To give the same results this engine writes zeros there too
- * (src = NULL). */
+/* src[i] == NULL would write zeros to the outputs of in[i] (no kind needs that at present). */
 static const kind_t KINDS[] = {
     {"Scalar", 1, 1, 1, {""}, {""}},
     {"Scalar2", 2, 1, 1, {""}, {""}},
     {"Vector", 1, 1, 3, {"x", "y", "z"}, {"x", "y", "z"}},
     {"Vector2", 2, 1, 3, {"x", "y", "z"}, {"x", "y", "z"}},
     {"Tensor", 1, 1, 9, {"xx", "xy", "xz", "yx", "yy", "yz", "zx", "zy", "zz"},
-     {"xx", "xy", "xz", NULL, "yy", "yz", NULL, NULL, "zz"}},
+     {"xx", "xy", "xz", "yx", "yy", "yz", "zx", "zy", "zz"}},
     {"Tensor2", 2, 1, 6, {"xx", "xy", "xz", "yy", "yz", "zz"}, {"xx", "xy", "xz", "yy", "yz", "zz"}},
     {"Tensor_4D", 1, 1, 10, {"tt", "tx", "ty", "tz", "xx", "xy", "xz", "yy", "yz", "zz"},
      {"tt", "tx", "ty", "tz", "xx", "xy", "xz", "yy", "yz", "zz"}},

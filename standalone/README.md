@@ -273,7 +273,7 @@ run (for example by the phase-transition analysis) are saved and restored. To re
 
 ## Notes on the physics code
 
-These came up while testing. Items 3 and 5–7 were fixed in the physics code (each in its own commit,
+These came up while testing. Items 3, 5–7 and 12 were fixed in the physics code (each in its own commit,
 with the validation in the commit message); the others are reported here for the code's authors.
 
 1. **Random perturbations depend on the number of MPI processes.** `spec_init.F90`,
@@ -328,6 +328,14 @@ with the validation in the commit message); the others are reported here for the
     multiply-add, which is what makes macOS/arm64 and Linux/x86 results differ), while the
     background agrees to 1e-13. Results for these quantities are only meaningful where they
     are well above that level.
+12. **Derivatives of the yx, zx, zy tensor components were zero (fixed).**
+    `SpecDeriv_SpecGalMethod_Tensor` multiplied the xy, xz, yz spectra for them and then ran the
+    backward transforms of xy, xz, yz again, so their own (zero-initialized) output buffers were
+    returned. This routine differentiates `bssn_A`, `bssn_Ainv`, `bssn_ginv` and the fluxes
+    `Flux_SS`, `Flux_SSD` and the antisymmetric `Flux_BB`, so terms such as ∂ₓF^yx were missing
+    from the momentum and induction equations. Each component now uses its own spectrum, and
+    is dealiased like the others. In the 32³ Biermann test this changes the momentum by 2e-11
+    (relative), because the off-diagonal fluxes are tiny there.
 
 ## Repository layout
 

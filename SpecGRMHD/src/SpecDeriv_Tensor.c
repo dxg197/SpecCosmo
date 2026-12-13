@@ -569,31 +569,31 @@ void SpecDeriv_SpecGalMethod_Tensor( CCTK_ARGUMENTS )
                                             * phi_outyz[i + j*sizex + k*sizex*sizey];
                 Derivative_SGM1yx[i + j*sizex + k*sizex*sizey] = IMAG_NUMBER 
                                             * Fourier_3D_kwaveN1
-                                            * phi_outxy[i + j*sizex + k*sizex*sizey]; 
+                                            * phi_outyx[i + j*sizex + k*sizex*sizey]; 
                 Derivative_SGM2yx[i + j*sizex + k*sizex*sizey] = IMAG_NUMBER 
                                             * Fourier_3D_kwaveN2
-                                            * phi_outxy[i + j*sizex + k*sizex*sizey];
+                                            * phi_outyx[i + j*sizex + k*sizex*sizey];
                 Derivative_SGM3yx[i + j*sizex + k*sizex*sizey] = IMAG_NUMBER 
                                             * Fourier_3D_kwaveN3
-                                            * phi_outxy[i + j*sizex + k*sizex*sizey];
+                                            * phi_outyx[i + j*sizex + k*sizex*sizey];
                 Derivative_SGM1zx[i + j*sizex + k*sizex*sizey] = IMAG_NUMBER 
                                             * Fourier_3D_kwaveN1
-                                            * phi_outxz[i + j*sizex + k*sizex*sizey]; 
+                                            * phi_outzx[i + j*sizex + k*sizex*sizey]; 
                 Derivative_SGM2zx[i + j*sizex + k*sizex*sizey] = IMAG_NUMBER 
                                             * Fourier_3D_kwaveN2
-                                            * phi_outxz[i + j*sizex + k*sizex*sizey];
+                                            * phi_outzx[i + j*sizex + k*sizex*sizey];
                 Derivative_SGM3zx[i + j*sizex + k*sizex*sizey] = IMAG_NUMBER 
                                             * Fourier_3D_kwaveN3
-                                            * phi_outxz[i + j*sizex + k*sizex*sizey];
+                                            * phi_outzx[i + j*sizex + k*sizex*sizey];
                 Derivative_SGM1zy[i + j*sizex + k*sizex*sizey] = IMAG_NUMBER 
                                             * Fourier_3D_kwaveN1
-                                            * phi_outyz[i + j*sizex + k*sizex*sizey]; 
+                                            * phi_outzy[i + j*sizex + k*sizex*sizey]; 
                 Derivative_SGM2zy[i + j*sizex + k*sizex*sizey] = IMAG_NUMBER 
                                             * Fourier_3D_kwaveN2
-                                            * phi_outyz[i + j*sizex + k*sizex*sizey];
+                                            * phi_outzy[i + j*sizex + k*sizex*sizey];
                 Derivative_SGM3zy[i + j*sizex + k*sizex*sizey] = IMAG_NUMBER 
                                             * Fourier_3D_kwaveN3
-                                            * phi_outyz[i + j*sizex + k*sizex*sizey];
+                                            * phi_outzy[i + j*sizex + k*sizex*sizey];
                                             
                 Derivative_SGM1xx_out[i + j*sizex + k*sizex*sizey] = ZERO_COMPLEXNO; 
                 Derivative_SGM2xx_out[i + j*sizex + k*sizex*sizey] = ZERO_COMPLEXNO;
@@ -632,6 +632,9 @@ void SpecDeriv_SpecGalMethod_Tensor( CCTK_ARGUMENTS )
                  	Derivative_SGM1xy[i + j*sizex + k*sizex*sizey] = 0.0;
                  	Derivative_SGM1xz[i + j*sizex + k*sizex*sizey] = 0.0;
                  	Derivative_SGM1yz[i + j*sizex + k*sizex*sizey] = 0.0;
+                 	Derivative_SGM1yx[i + j*sizex + k*sizex*sizey] = 0.0;
+                 	Derivative_SGM1zx[i + j*sizex + k*sizex*sizey] = 0.0;
+                 	Derivative_SGM1zy[i + j*sizex + k*sizex*sizey] = 0.0;
                  }
                  
                  if (( waveElementj > (sizey/3.0) ) && ( waveElementj < (2.0*sizey/3.0) )) {
@@ -641,6 +644,9 @@ void SpecDeriv_SpecGalMethod_Tensor( CCTK_ARGUMENTS )
                  	Derivative_SGM2xy[i + j*sizex + k*sizex*sizey] = 0.0;
                  	Derivative_SGM2xz[i + j*sizex + k*sizex*sizey] = 0.0;
                  	Derivative_SGM2yz[i + j*sizex + k*sizex*sizey] = 0.0;
+                 	Derivative_SGM2yx[i + j*sizex + k*sizex*sizey] = 0.0;
+                 	Derivative_SGM2zx[i + j*sizex + k*sizex*sizey] = 0.0;
+                 	Derivative_SGM2zy[i + j*sizex + k*sizex*sizey] = 0.0;
                  }
                  
                  if (( waveElementk > (sizez/3.0) ) && ( waveElementk < (2.0*sizez/3.0) )) {
@@ -650,6 +656,9 @@ void SpecDeriv_SpecGalMethod_Tensor( CCTK_ARGUMENTS )
                  	Derivative_SGM3xy[i + j*sizex + k*sizex*sizey] = 0.0;
                  	Derivative_SGM3xz[i + j*sizex + k*sizex*sizey] = 0.0;
                  	Derivative_SGM3yz[i + j*sizex + k*sizex*sizey] = 0.0;
+                 	Derivative_SGM3yx[i + j*sizex + k*sizex*sizey] = 0.0;
+                 	Derivative_SGM3zx[i + j*sizex + k*sizex*sizey] = 0.0;
+                 	Derivative_SGM3zy[i + j*sizex + k*sizex*sizey] = 0.0;
                  }
                  
             }
@@ -679,15 +688,15 @@ void SpecDeriv_SpecGalMethod_Tensor( CCTK_ARGUMENTS )
     plan_backward1yz = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM1yz,Derivative_SGM1yz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
     plan_backward2yz = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM2yz,Derivative_SGM2yz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
     plan_backward3yz = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM3yz,Derivative_SGM3yz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward1yx = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM1xy,Derivative_SGM1xy_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward2yx = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM2xy,Derivative_SGM2xy_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward3yx = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM3xy,Derivative_SGM3xy_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward1zx = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM1xz,Derivative_SGM1xz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward2zx = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM2xz,Derivative_SGM2xz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward3zx = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM3xz,Derivative_SGM3xz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward1zy = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM1yz,Derivative_SGM1yz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward2zy = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM2yz,Derivative_SGM2yz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward3zy = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM3yz,Derivative_SGM3yz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward1yx = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM1yx,Derivative_SGM1yx_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward2yx = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM2yx,Derivative_SGM2yx_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward3yx = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM3yx,Derivative_SGM3yx_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward1zx = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM1zx,Derivative_SGM1zx_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward2zx = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM2zx,Derivative_SGM2zx_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward3zx = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM3zx,Derivative_SGM3zx_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward1zy = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM1zy,Derivative_SGM1zy_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward2zy = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM2zy,Derivative_SGM2zy_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward3zy = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM3zy,Derivative_SGM3zy_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
 
     fftw_execute(plan_backward1xx);
     fftw_execute(plan_backward2xx);
