@@ -942,8 +942,16 @@ int CCTKi_RecoverIfRequested(cGH *GH) {
   int slen = 0;
   if (rank == 0) {
     hid_t ps = H5Gopen2(f, "meta/steered_parameters", H5P_DEFAULT);
+#if H5_VERSION_GE(1, 12, 0)
     H5O_info2_t info;
     H5Oget_info3(ps, &info, H5O_INFO_NUM_ATTRS);
+#elif H5_VERSION_GE(1, 10, 3)
+    H5O_info_t info;  /* HDF5 1.10 (still common on clusters) */
+    H5Oget_info2(ps, &info, H5O_INFO_NUM_ATTRS);
+#else
+    H5O_info_t info;
+    H5Oget_info(ps, &info);
+#endif
     size_t cap = 4096, len = 0;
     steer = malloc(cap);
     steer[0] = 0;
