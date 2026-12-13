@@ -135,6 +135,51 @@ The grid is split into slabs along z that match FFTW's MPI data distribution. An
 on any number of processes up to the number of interior points in z
 (`global_nz − 2·ghost_size`); for good load balance, use a process count that divides it.
 
+## Running on a remote computer
+
+SpecCosmo can run a simulation on a Slurm or PBS cluster, or on any Linux machine you can reach
+with `ssh`, **without installing anything there first**. In the GUI, use *Run on a remote
+computer* on the Run tab: *Manage…* adds a computer (an `ssh` alias from `~/.ssh/config` or
+`user@host`) and *Save and test connection* shows what it found (scheduler, partitions, modules,
+GPUs). *Submit* sends the current parameter file; *Remote jobs…* lists jobs with their state and
+last iteration and can show the log, stop a run cleanly (with a checkpoint, if enabled), cancel
+it, download the results (`tar` over `ssh`; checkpoints stay remote) and resume it from its last
+checkpoint.
+
+How it works:
+
+* The source code is packed into an archive named by its SHA-256 digest and uploaded once to
+  `<work directory>/.speccosmo/runtimes/` on the remote computer. The first job compiles it there;
+  later jobs with the same version reuse that build. A lock keeps two clients from building the
+  same version at once.
+* The build first tries the cluster's own modules (compiler, MPI, FFTW with MPI, HDF5, CMake;
+  `Modules = auto` picks them, or list them yourself), which gives the cluster's native MPI. If
+  that fails it creates a private conda-forge toolchain in the same cache (needs internet access
+  on the cluster, a few minutes, once). The logs are kept next to the build
+  (`configure-*.log`, `compile-*.log`, `conda.log`).
+* Each job gets its own directory `<work directory>/runs/<name>-<time>-<id>` with the parameter
+  file, the job script and the output. On a scheduler the job ends ten minutes before its wall
+  time (`Cactus::max_runtime`), so it can write a checkpoint.
+* Jobs are recorded in `~/.speccosmo/jobs.json` before they are submitted, so a job whose
+  submission answer was lost is still found again (by its name in the queue).
+* `ssh` uses your keys, agent and `~/.ssh/config`; no password is stored. Sites with two-factor
+  login: connect once in a Terminal; the connection is shared for 10 minutes.
+
+The same is available on the command line (`speccosmo_remote.py`, or
+`SpecCosmo.app/Contents/MacOS/SpecCosmo --remote` from the app):
+
+```sh
+speccosmo_remote.py add mycluster mycluster --workdir /scratch/$USER/speccosmo --partition compute
+speccosmo_remote.py probe mycluster
+speccosmo_remote.py submit mycluster run.par --nprocs 64 --nodes 2 --walltime 12:00:00
+speccosmo_remote.py jobs
+speccosmo_remote.py status <job> ; speccosmo_remote.py log <job>
+speccosmo_remote.py stop <job> ; speccosmo_remote.py fetch <job> ./results ; speccosmo_remote.py resume <job>
+```
+
+Tested against a single-node Slurm installation (Ubuntu 24.04, aarch64) in a container: build
+with Ubuntu's own packages and with the conda-forge toolchain, submission, status, log, fetch.
+
 ## Output
 
 All files go to `IO::out_dir` (`$parfile` is replaced by the parameter file's name).
