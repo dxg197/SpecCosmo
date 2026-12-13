@@ -55,6 +55,41 @@ the MPI library used for the build.
 > the first `mpirun` on your `PATH` may belong to a different one. `speccosmo` detects this and stops
 > with a message naming the correct launcher (the GUI uses it automatically).
 
+## macOS app (no installation needed)
+
+`SpecCosmo.app` is a universal app (Apple Silicon and Intel, macOS 11 or later) that carries its own
+Open MPI, FFTW, HDF5, Fortran runtime and Python/Tk. Users need nothing else installed: open the
+DMG, drag SpecCosmo to Applications, and start it.
+
+The app also runs the simulator from a Terminal:
+
+```bash
+/Applications/SpecCosmo.app/Contents/MacOS/SpecCosmo --cli --version
+/Applications/SpecCosmo.app/Contents/MacOS/SpecCosmo --mpirun -np 4 \
+    /Applications/SpecCosmo.app/Contents/Resources/arm64/bin/speccosmo run.par
+```
+
+**Building the app** (maintainers). The runtime libraries come from conda-forge, whose libraries are
+relocatable and support macOS 11 (Homebrew's are tied to the build machine's macOS):
+
+```bash
+# one-time: one toolchain per architecture (~1 GB each)
+for a in arm64 x86_64; do
+  sub=$([ $a = arm64 ] && echo osx-arm64 || echo osx-64)
+  CONDA_SUBDIR=$sub conda create -y -p ~/speccosmo-$a-env -c conda-forge --override-channels \
+    gfortran_$sub clang_$sub clangxx_$sub "openmpi=5" "fftw=*=mpi_openmpi*" "hdf5=*=nompi*" \
+    cmake make python=3.12 tk
+done
+packaging/build_arch.sh arm64  ~/speccosmo-arm64-env  ~/sc-build-arm64
+packaging/build_arch.sh x86_64 ~/speccosmo-x86_64-env ~/sc-build-x86_64     # runs under Rosetta
+python3 packaging/make_macos_app.py --arm64-env ~/speccosmo-arm64-env --arm64-build ~/sc-build-arm64 \
+    --x86_64-env ~/speccosmo-x86_64-env --x86_64-build ~/sc-build-x86_64 --out dist --version 1.0.0
+packaging/sign_macos.sh all dist     # Developer ID signing, DMG, notarization, stapling
+```
+
+`make_macos_app.py` checks that no library points back to the build machine and runs the
+simulator, `mpirun -np 2` and Python/Tk from each architecture's tree inside the bundle.
+
 ## Graphical interface
 
 ```bash
@@ -121,6 +156,12 @@ size from the coordinate range.
 The output directory also receives a copy of the parameter file and `parameters-effective.par`
 (every parameter's value). HDF5 files contain all parameters in
 `/Parameters and Global Attributes/All Parameters`.
+
+**Bit-reproducible runs.** `MHD_INIT::FFT_INIT_START` plans the FFTs with `FFTW_EXHAUSTIVE`,
+which chooses algorithms by timing them, and writes the choice to `fftw.wis`. Two runs can therefore
+pick different FFT algorithms and differ at round-off level. This shows only in quantities that are
+themselves round-off noise, such as the GW spectra of the shock-tube tests. Evolved variables
+are unaffected.
 
 ### Checkpoint and restart
 
