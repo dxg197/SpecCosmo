@@ -41,6 +41,7 @@ subroutine analysis3(CCTK_ARGUMENTS)
     CCTK_REAL rho_avg2, rhod_avg2, rho_out_total_avg2, temp_avg2, sum_a, avg_density
     CCTK_REAL rho_avg3, rhod_avg3, rho_out_total_avg3, temp_avg3, sum_TrK, delta, delta_dot
     CCTK_REAL ienergy_avg, ienergy_avg2, ienergy_avg3, ienergy_d, ienergy_f 
+    CCTK_REAL eps_avg
     CCTK_REAL temp_of_rel, temp_od_rel, temp_of_nonrel, temp_od_nonrel
     CCTK_REAL temp_rel_avg, temp_nonrel_avg, temp_rel_avg2, temp_nonrel_avg2, temp_rel_avg3, temp_nonrel_avg3
     
@@ -469,20 +470,29 @@ subroutine analysis3(CCTK_ARGUMENTS)
     ! scale_T2 = 1.38e15
     
     ! Calculate Time
+    ! (These tests used epsilon(i,j,k) outside any loop, i.e. at a leftover or
+    ! undefined index: an out-of-bounds read. Use the grid average instead.)
+    call CCTK_ReductionHandle(handle, "average")
+    call CCTK_VarIndex(vindex, "specgrmhd::epsilon")
+    eps_avg = 0.0
+    call CCTK_Reduce(ierr, cctkGH, -1, handle, 1, CCTK_VARIABLE_REAL, eps_avg, 1, vindex)
+    if (ierr.ne.0) then
+       call CCTK_WARN(1,"Reduction of epsilon failed!");
+    endif
     
-    IF ((rad_out_avg + rho_out_avg*epsilon(i,j,k)) >= (rho_out_avg + rho_dark_avg)) THEN
+    IF ((rad_out_avg + rho_out_avg*eps_avg) >= (rho_out_avg + rho_dark_avg)) THEN
     	!univ_age = 1.0/(2.0*HH_temp*Second)
     	univ_age = univ_age_p + 2.0*itime*(scale_ratio-1.0)*(scale)**2.0
     	univ_age_T1 = univ_age
     	scale_T1 = scale
     	!PRINT *, 'Radiation Dominated Universe'
-    else IF (((rho_out_avg + rho_dark_avg) > (rad_out_avg + rho_out_avg*epsilon(i,j,k))).and.((rho_out_avg + rho_dark_avg)*Density >= cosmo_constant/(8.0*pi))) THEN
+    else IF (((rho_out_avg + rho_dark_avg) > (rad_out_avg + rho_out_avg*eps_avg)).and.((rho_out_avg + rho_dark_avg)*Density >= cosmo_constant/(8.0*pi))) THEN
     	!univ_age = 1.0/(1.5*HH_temp*Second)
     	univ_age = univ_age_p + 1.5*univ_age_T1*(scale_ratio-1.0)*(scale/scale_T1)**1.5
     	univ_age_T2 = univ_age
     	scale_T2 = scale
     	!PRINT *, 'Matter Dominated Universe'
-    else IF (((rho_out_avg + rho_dark_avg) > (rad_out_avg + rho_out_avg*epsilon(i,j,k))).and.((rho_out_avg + rho_dark_avg)*Density < cosmo_constant/(8.0*pi))) THEN
+    else IF (((rho_out_avg + rho_dark_avg) > (rad_out_avg + rho_out_avg*eps_avg)).and.((rho_out_avg + rho_dark_avg)*Density < cosmo_constant/(8.0*pi))) THEN
     	!univ_age = 1.0/(HH_temp*Second)
     	univ_age = univ_age_p + (scale_ratio-1.0)*(scale/scale_T2)*(((HH_avg_p-HH_avg)/(delta_univ_age*HH_avg**2))*LOG(scale/scale_T2) + 1.0/(HH_avg*(scale/scale_T2)))
         !PRINT *, 'Dark Energy Dominated Universe'
