@@ -270,8 +270,11 @@ int main(int argc, char **argv) {
     CCTKi_Shutdown(0);
   }
 
-  /* grid hierarchy */
-  cGH *GH = calloc(1, sizeof(cGH));
+  /* grid hierarchy (in GPU managed memory when the physics runs on the GPU: loops read it) */
+  CCTKi_ChooseGpuPhysics(nprocs);
+  cGH *GH = CCTKi_DataAlloc(sizeof(cGH));
+  if (!GH) CCTKi_Fatal("out of memory");
+  memset(GH, 0, sizeof(cGH));
   CCTKi_GH = GH;
   for (const cctki_thorn_desc *t = CCTKi_thorn_table; t->thorn; t++) t->groups();
   CCTKi_FinishGroupRegistration();

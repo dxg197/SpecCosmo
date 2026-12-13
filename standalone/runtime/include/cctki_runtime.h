@@ -164,6 +164,16 @@ double CCTKi_WallTime(void);
 /* misc helpers */
 char *CCTKi_Strdup(const char *s);
 int CCTKi_Strcmpi(const char *a, const char *b);
+/* GPU (gpu.c): whether the physics runs on the GPU, and memory reachable from it if so */
+extern int CCTKi_gpu_physics;
+extern int CCTKi_gpu_loops;
+int CCTKi_GpuLoopSelected(const char *file, int line);
+void CCTKi_ChooseGpuPhysics(int nprocs);
+void *CCTKi_DataAlloc(size_t bytes);
+void CCTKi_DataFree(void *p);
+void *CCTKi_GpuMalloc(size_t bytes);
+void CCTKi_GpuFree(void *p);
+void CCTKi_GpuLoopFailed(const char *file, int line, const char *what) __attribute__((noreturn));
 void CCTKi_Fatal(const char *fmt, ...) __attribute__((noreturn, format(printf,1,2)));
 void CCTKi_Shutdown(int code) __attribute__((noreturn));
 

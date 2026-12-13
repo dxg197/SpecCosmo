@@ -5,9 +5,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <mpi.h>
 
 #include "cctki_runtime.h"
+#include "speccosmo_specderiv.h"
 #include "util_String.h"
 
 #define MAXGROUPS 512
@@ -323,8 +325,8 @@ static size_t group_nelems(const cctki_group *G) {
 static void *alloc_level(const cctki_group *G) {
   size_t bytes = group_nelems(G) * CCTKi_VarTypeSizeBytes(G->vartype);
   if (bytes < 64) bytes = 64;
-  void *p = NULL;
-  if (posix_memalign(&p, 64, bytes) != 0 || !p) CCTKi_Fatal("out of memory allocating %s (%zu bytes)", G->name, bytes);
+  void *p = CCTKi_DataAlloc(bytes);
+  if (!p) CCTKi_Fatal("out of memory allocating %s (%zu bytes)", G->name, bytes);
   memset(p, 0, bytes);
   return p;
 }
@@ -344,7 +346,7 @@ void CCTKi_SetGroupStorage(int gid, int ntl) {
       if (tl < ntl) {
         if (!GH->data[vi][tl] && (!lazy_group(G) || tl == 0)) GH->data[vi][tl] = alloc_level(G);
       } else if (GH->data[vi][tl]) {
-        free(GH->data[vi][tl]);
+        CCTKi_DataFree(GH->data[vi][tl]);
         GH->data[vi][tl] = NULL;
       }
     }
@@ -640,6 +642,7 @@ int CCTK_IsFunctionAliased(const char *name) {
       "MoLChangeToSaveAndRestore", "MoLChangeToNone", "MoLQueryEvolvedRHS", "MoLNumIntegratorSubsteps",
       "Boundary_SelectVarForBC", "Boundary_SelectGroupForBC", "Boundary_SelectVarForBCI",
       "Boundary_SelectGroupForBCI", "CheckVarsForNaN", "EnableProlongating", "GetRefinementLevel", NULL};
+  if (CCTKi_gpu_physics && (!strcmp(name, "Device_GetDevice") || !strcmp(name, "LinearCombination"))) return 1;
   for (int i = 0; aliased[i]; i++)
     if (strcmp(aliased[i], name) == 0) return 1;
   return 0;
@@ -648,12 +651,35 @@ int CCTK_IsFunctionAliased(const char *name) {
 /* Stubs for aliased functions that are reported as not provided. */
 CCTK_INT EnableProlongating(CCTK_INT Status) { (void)Status; return 0; }
 CCTK_INT GetRefinementLevel(CCTK_POINTER_TO_CONST cctkGH) { (void)cctkGH; return 0; }
-CCTK_INT Device_GetDevice(CCTK_POINTER_TO_CONST cctkGH) { (void)cctkGH; return 0; }
+/* MoL asks for a device: when the physics runs on the GPU, it then hands its linear combinations
+ * (the Runge-Kutta updates) to LinearCombination below, which does them on the GPU */
+CCTK_INT Device_GetDevice(CCTK_POINTER_TO_CONST cctkGH) {
+  (void)cctkGH;
+  const char *v = getenv("SPECCOSMO_GPU_LINCOMB"); /* =0: MoL's updates on the CPU, for testing */
+  if (v && (!strcmp(v, "0") || !strcasecmp(v, "off") || !strcasecmp(v, "no"))) return -1;
+  return CCTKi_gpu_physics ? 0 : -1;
+}
 CCTK_INT Driver_GetValidRegion(CCTK_POINTER_TO_CONST cctkGH, CCTK_INT vi, CCTK_INT tl) { (void)cctkGH; (void)vi; (void)tl; return -1; }
 void Driver_SetValidRegion(CCTK_POINTER_TO_CONST cctkGH, CCTK_INT vi, CCTK_INT tl, CCTK_INT wh) { (void)cctkGH; (void)vi; (void)tl; (void)wh; }
 CCTK_INT LinearCombination(CCTK_POINTER_TO_CONST cctkGH, CCTK_INT var, CCTK_INT rl, CCTK_INT tl, CCTK_REAL scale,
                            const CCTK_INT *srcs, const CCTK_INT *tls, const CCTK_REAL *facts, CCTK_INT nsrcs) {
-  (void)cctkGH; (void)var; (void)rl; (void)tl; (void)scale; (void)srcs; (void)tls; (void)facts; (void)nsrcs;
+  (void)cctkGH; (void)rl;
+#ifdef SPECCOSMO_CUDA
+  if (CCTKi_gpu_physics && CCTK_VarTypeI(var) == CCTK_VARIABLE_REAL && nsrcs <= 16) {
+    const double *sp[16];
+    CCTK_REAL *v = CCTKi_VarPtr(var, tl);
+    if (!v) CCTKi_Fatal("LinearCombination: %s has no storage", CCTK_VarName(var));
+    for (int n = 0; n < nsrcs; n++) {
+      if (CCTK_VarTypeI(srcs[n]) != CCTK_VARIABLE_REAL) CCTKi_Fatal("LinearCombination: wrong type");
+      sp[n] = CCTKi_VarPtr(srcs[n], tls[n]);
+      if (!sp[n]) CCTKi_Fatal("LinearCombination: %s has no storage", CCTK_VarName(srcs[n]));
+    }
+    const cctki_group *G = &CCTKi_groups[CCTK_GroupIndexFromVarI(var)];
+    if (!scgpu_lincomb(v, scale, sp, facts, (int)nsrcs, G->nelems)) CCTKi_Fatal("LinearCombination on the GPU failed");
+    return 0;
+  }
+#endif
+  (void)var; (void)tl; (void)scale; (void)srcs; (void)tls; (void)facts; (void)nsrcs;
   CCTKi_Fatal("LinearCombination is not provided by the standalone driver");
 }
 CCTK_INT Accelerator_NotifyDataModified(CCTK_POINTER_TO_CONST cctkGH, const CCTK_INT *variables, const CCTK_INT *rls,
