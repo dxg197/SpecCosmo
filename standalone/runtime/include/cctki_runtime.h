@@ -84,6 +84,7 @@ void CCTKi_RegisterGroup(int gid, const char *thorn, const char *impl, const cha
 void CCTKi_FinishGroupRegistration(void);
 void CCTKi_SetGroupStorage(int gid, int ntl);
 void CCTKi_CycleTimeLevels(cGH *GH);
+void CCTKi_FillPastTimeLevels(cGH *GH);
 void *CCTKi_VarPtr(int vi, int tl);       /* allocates lazily within active levels */
 size_t CCTKi_VarTypeSizeBytes(int vartype);
 int  CCTKi_GroupIndexByName(const char *thorn_ctx, const char *name);

@@ -47,6 +47,9 @@ CCTK_INT refinement_factor "Compatibility only"
 BOOLEAN enable_all_storage "Compatibility only: storage for all groups is always enabled"
 {
 } "yes"
+BOOLEAN init_fill_timelevels "Copy the initial data into the past time levels (as Carpet does); otherwise they start as zero"
+{
+} "no"
 BOOLEAN poison_new_timelevels "Compatibility only"
 {
 } "no"

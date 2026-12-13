@@ -323,6 +323,10 @@ int main(int argc, char **argv) {
     CCTKi_ScheduleTraverse("POSTRESTRICTINITIAL", GH);
     CCTKi_ScheduleTraverse("POSTINITIAL", GH);
     CCTKi_ScheduleTraverse("POSTPOSTINITIAL", GH);
+    if (cctki_par_carpet_.init_fill_timelevels) {
+      CCTKi_FillPastTimeLevels(GH);
+      if (rank == 0) { printf("INFO (driver): copied the initial data into the past time levels\n"); fflush(stdout); }
+    }
     CCTKi_ScheduleTraverse("CPINITIAL", GH);
     CCTKi_ScheduleTraverse("ANALYSIS", GH);
     CCTKi_OutputGH(GH);

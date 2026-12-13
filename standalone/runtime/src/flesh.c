@@ -383,6 +383,20 @@ void CCTKi_CycleTimeLevels(cGH *GH) {
   }
 }
 
+/* Carpet::init_fill_timelevels: after initial data, copy the current time level into the past
+ * ones, so that a routine reading a past level in the first steps sees the initial data. */
+void CCTKi_FillPastTimeLevels(cGH *GH) {
+  (void)GH;
+  for (int g = 0; g < CCTKi_ngroups; g++) {
+    cctki_group *G = &CCTKi_groups[g];
+    if (G->ntl_active < 2 || lazy_group(G) || G->gtype == CCTK_ARRAY) continue;
+    size_t bytes = group_nelems(G) * CCTKi_VarTypeSizeBytes(G->vartype);
+    for (int k = 0; k < G->nvars; k++)
+      for (int tl = 1; tl < G->ntl_active; tl++)
+        memcpy(CCTKi_VarPtr(G->firstvar + k, tl), CCTKi_VarPtr(G->firstvar + k, 0), bytes);
+  }
+}
+
 /* ------------------------------------------------------- query functions */
 static const char *strip_ws(const char *s, char *buf, size_t n) {
   while (*s && isspace((unsigned char)*s)) s++;
