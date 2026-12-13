@@ -847,7 +847,7 @@ void SpecDeriv_SpecGalMethod_Tensor2( CCTK_ARGUMENTS )
                 
                 // Dealias using truncation (2/3 rule)
                  
-                 if (( waveElementi > (2.0*sizex/3.0) ) || ( waveElementi < (sizex/3.0) )) {
+                 if (( waveElementi > (sizex/3.0) ) && ( waveElementi < (2.0*sizex/3.0) )) {
                  	Derivative_SGM1xx[i + j*sizex + k*sizex*sizey] = 0.0;
                  	Derivative_SGM1yy[i + j*sizex + k*sizex*sizey] = 0.0;
                  	Derivative_SGM1zz[i + j*sizex + k*sizex*sizey] = 0.0;
@@ -874,7 +874,7 @@ void SpecDeriv_SpecGalMethod_Tensor2( CCTK_ARGUMENTS )
                  	Derivative_SGM13xz[i + j*sizex + k*sizex*sizey] = 0.0;
                  }
                  
-                 if (( waveElementj > (2.0*sizey/3.0) ) || ( waveElementj < (sizey/3.0) )) {
+                 if (( waveElementj > (sizey/3.0) ) && ( waveElementj < (2.0*sizey/3.0) )) {
                  	Derivative_SGM2xx[i + j*sizex + k*sizex*sizey] = 0.0;
                  	Derivative_SGM2yy[i + j*sizex + k*sizex*sizey] = 0.0;
                  	Derivative_SGM2zz[i + j*sizex + k*sizex*sizey] = 0.0;
@@ -901,7 +901,7 @@ void SpecDeriv_SpecGalMethod_Tensor2( CCTK_ARGUMENTS )
                  	Derivative_SGM23xz[i + j*sizex + k*sizex*sizey] = 0.0;
                  }
                  
-                 if (( waveElementk > (2.0*sizez/3.0) ) || ( waveElementk < (sizez/3.0) )) {
+                 if (( waveElementk > (sizez/3.0) ) && ( waveElementk < (2.0*sizez/3.0) )) {
                  	Derivative_SGM3xx[i + j*sizex + k*sizex*sizey] = 0.0;
                  	Derivative_SGM3yy[i + j*sizex + k*sizex*sizey] = 0.0;
                  	Derivative_SGM3zz[i + j*sizex + k*sizex*sizey] = 0.0;

@@ -209,15 +209,15 @@ void Clean_Scalar( CCTK_ARGUMENTS )
             {   
                 // Dealias using truncation (2/3 rule)
                  
-                 if (( i > (2.0*sizex/3.0) ) || ( i < (sizex/3.0) )) {
+                 if (( i > (sizex/3.0) ) && ( i < (2.0*sizex/3.0) )) {
                  	phi_out[i + j*sizex + k*sizex*sizey] = ZERO_COMPLEXNO;
                  }
                  
-                 if (( j > (2.0*sizey/3.0) ) || ( j < (sizey/3.0) )) {
+                 if (( j > (sizey/3.0) ) && ( j < (2.0*sizey/3.0) )) {
                  	phi_out[i + j*sizex + k*sizex*sizey] = ZERO_COMPLEXNO;
                  }
                  
-                 if (( k > (2.0*sizez/3.0) ) || ( k < (sizez/3.0) )) {
+                 if (( k > (sizez/3.0) ) && ( k < (2.0*sizez/3.0) )) {
                  	phi_out[i + j*sizex + k*sizex*sizey] = ZERO_COMPLEXNO;
                  }
             }

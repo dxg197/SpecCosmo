@@ -308,15 +308,15 @@ void SpecDeriv_SpecGalMethod_Scalar( CCTK_ARGUMENTS )
                 
                 // Dealias using truncation (2/3 rule)
                  
-                 if (( waveElementi > (2.0*sizex/3.0) ) || ( waveElementi < (sizex/3.0) )) {
+                 if (( waveElementi > (sizex/3.0) ) && ( waveElementi < (2.0*sizex/3.0) )) {
                  	Derivative_SGM1[i + j*sizex + k*sizex*sizey] = 0.0;
                  }
                  
-                 if (( waveElementj > (2.0*sizey/3.0) ) || ( waveElementj < (sizey/3.0) )) {
+                 if (( waveElementj > (sizey/3.0) ) && ( waveElementj < (2.0*sizey/3.0) )) {
                  	Derivative_SGM2[i + j*sizex + k*sizex*sizey] = 0.0;
                  }
                  
-                 if (( waveElementk > (2.0*sizez/3.0) ) || ( waveElementk < (sizez/3.0) )) {
+                 if (( waveElementk > (sizez/3.0) ) && ( waveElementk < (2.0*sizez/3.0) )) {
                  	Derivative_SGM3[i + j*sizex + k*sizex*sizey] = 0.0;
                  }
             }

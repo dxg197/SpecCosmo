@@ -238,7 +238,7 @@ run (for example by the phase-transition analysis) are saved and restored. To re
 
 ## Notes on the physics code
 
-These came up while testing. Items 6–7 were fixed in the physics code (each in its own commit,
+These came up while testing. Items 3 and 5–7 were fixed in the physics code (each in its own commit,
 with the validation in the commit message); the others are reported here for the code's authors.
 
 1. **Random perturbations depend on the number of MPI processes.** `spec_init.F90`,
@@ -253,15 +253,16 @@ with the validation in the commit message); the others are reported here for the
    and changes the evolution, and the Hubble rate, scale factor, GW energy density and the
    spectra normalized by them depend on the number of processes. An `MPI_Allreduce` of
    `sum_TrK`, `sum_a` and `n` (or `CCTK_Reduce` with `"average"`) would fix it.
-3. **Out-of-bounds read in `analysis3.F90`** (around line 473): `epsilon(i,j,k)` is used after the
-   loops have finished, so `i, j, k` are one past the last point. The value read is whatever lies
-   next in memory, and it decides which branch of the cosmic-age calculation is taken.
+3. **Out-of-bounds read in `analysis3.F90` (fixed).** The cosmic-era tests used `epsilon(i,j,k)`
+   after the loops had finished, so the value read was whatever lay past the array. On a 68³ grid
+   this crashed the run. They now use the grid average of `epsilon`.
 4. **`MoL/src/SetTime.c`, `MoL_ResetDeltaTime`**: for RK45/RK45CK on the fifth substep it reads
    `alpha_array[6]` from a 6-element array. This only affects `cctk_delta_time` during the last
    stage, which the physics code doesn't use, so results are unaffected.
-5. **Dealiasing in `SpecDeriv_*.c`** zeros modes with index `< N/3` or `> 2N/3`. That keeps the
-   *highest* wave numbers and removes the lowest, the reverse of the usual 2/3 rule. Worth
-   checking whether this is intended.
+5. **Dealiasing in the spectral derivatives (fixed).** The "2/3 rule" blocks in `SpecDeriv_*.c`,
+   `Calc_A.c` and `Scalar_Clean.c` zeroed modes with index `< N/3` or `> 2N/3`, keeping only the
+   band near the Nyquist frequency: the derivative of any smooth field came out as zero. They now
+   zero the middle third (|k| > N/3), the usual rule. Results of spectral runs change.
 6. **Spectral derivatives on non-cubic grids (fixed).** The spectral routines store fields
    x-fastest (`i + j*nx + k*nx*ny`) and distribute z, but gave FFTW the dimensions as
    `(sizex, sizey, sizez)`, i.e. x slowest. On cubic grids that is the same transform; on any other
