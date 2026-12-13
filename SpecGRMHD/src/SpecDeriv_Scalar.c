@@ -13,6 +13,9 @@
 #include "Slab.h"
 #include <fftw3-mpi.h>
 
+#ifdef SPECCOSMO_STANDALONE
+#include "speccosmo_specderiv.h"  /* GPU spectral derivatives */
+#endif
 #ifdef CCTK_MPI
 
 /* Find out which driver to use */
@@ -113,6 +116,9 @@ void SpecDeriv_SpecGalMethod_Scalar( CCTK_ARGUMENTS )
 {
     DECLARE_CCTK_ARGUMENTS
     DECLARE_CCTK_PARAMETERS
+#ifdef SPECCOSMO_STANDALONE
+    if (SpecCosmo_SpecDeriv(cctkGH, "Scalar")) return;
+#endif
     //  Declare and initialize variables
     CCTK_INT i, j, k, d, ierr, handle, rank;
     ptrdiff_t sizex, sizey, sizez;

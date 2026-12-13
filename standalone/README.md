@@ -135,6 +135,32 @@ The grid is split into slabs along z that match FFTW's MPI data distribution. An
 on any number of processes up to the number of interior points in z
 (`global_nz − 2·ghost_size`); for good load balance, use a process count that divides it.
 
+### NVIDIA GPUs
+
+On Linux, a build finds a CUDA compiler by itself (`-DSPECCOSMO_CUDA=on|off|auto`, default
+`auto`) and then computes the spectral derivatives with cuFFT on the GPU whenever MPI process 0
+finds an NVIDIA GPU. The other processes keep their part of the grid and do the rest of the
+right-hand side on their CPU cores; process 0 collects each field, transforms the whole grid on
+the GPU and sends the derivatives back. `SPECCOSMO_GPU=0` turns the GPU off, `SPECCOSMO_GPU=1`
+stops with an error if none is usable, and `SPECCOSMO_DERIV_TIMING=1` prints where the
+derivative time went. The FFTW code in `SpecDeriv_*.c` stays the reference; the GPU path
+gives the same results to round-off (see Validation). Double precision is needed, so
+data-center GPUs (A100, H100) are the useful ones. The macOS app has no GPU support.
+
+What it gains (A100 40 GB with 16 CPU cores, Biermann setup, 16 MPI processes, time for the
+right-hand sides of one iteration):
+
+| Grid | CPU only | with the GPU |
+|------|---------:|-------------:|
+| 64³  | 6.8 s    | 5.4 s (first version, without page-locked buffers) |
+| 128³ | 45.1 s   | 34.4 s       |
+
+At 128³ the transforms, including all copies to and from the GPU, take 3 s of the 34 s;
+collecting and returning the fields (MPI) another 11 s. Most of the rest is in the physics
+routines on the CPU (`bssn_RHS`, `MHD_RHS`, `Dark_RHS`, `MHD_Tmunu`), which are not ported to
+the GPU yet. Startup is dominated by FFTW planning
+in `FFT_INIT_START` (75 s at 128³), which does not depend on the GPU.
+
 ## Running on a remote computer
 
 SpecCosmo can run a simulation on a Slurm or PBS cluster, or on any Linux machine you can reach
@@ -160,6 +186,9 @@ How it works:
 * Each job gets its own directory `<work directory>/runs/<name>-<time>-<id>` with the parameter
   file, the job script and the output. On a scheduler the job ends ten minutes before its wall
   time (`Cactus::max_runtime`), so it can write a checkpoint.
+* GPUs: give *GPUs* (`--gpus N`) to request them from the scheduler and build with CUDA (cluster
+  CUDA module, or CUDA from conda-forge matched to the GPU driver). On a single machine without
+  a scheduler that has an NVIDIA GPU this happens by itself.
 * Jobs are recorded in `~/.speccosmo/jobs.json` before they are submitted, so a job whose
   submission answer was lost is still found again (by its name in the queue).
 * `ssh` uses your keys, agent and `~/.ssh/config`; no password is stored. Sites with two-factor
@@ -180,7 +209,8 @@ speccosmo_remote.py stop <job> ; speccosmo_remote.py fetch <job> ./results ; spe
 Tested against a single-node Slurm installation (Ubuntu 24.04, aarch64) in a container: build
 with Ubuntu's own packages and with the conda-forge toolchain, submission on 2 processes, status,
 log, clean stop and resume from the checkpoint, cancel, fetch, and submission from the GUI. The
-container recipe is in `tests/remote-slurm/`.
+container recipe is in `tests/remote-slurm/`. GPU runs were tested on a rented A100 machine (no
+scheduler; Ubuntu 22.04 without MPI, so the conda-forge toolchain with CUDA 13.2 was used).
 
 ## Output
 
@@ -232,6 +262,11 @@ run (for example by the phase-transition analysis) are saved and restored. To re
   processes give the same evolved variables to round-off (≈1e-13) when
   `MHD_Analysis::keep_flat = "no"`. With `keep_flat = "yes"` results depend on the process
   count because of note 2 below. The same is true under Cactus.
+* **GPU** (A100, CUDA 13.2; Biermann setup at 32³, 5 iterations): the GPU path on 1 and 4
+  processes agrees with the CPU code on 1 process as closely as the CPU code on 4 processes
+  does (largest relative difference 6e-8, in the seed magnetic field of ≈1e-53; momentum 5e-9;
+  everything else ≤1e-11). The same engine with FFTW instead of cuFFT (`SPECCOSMO_DERIV=engine`,
+  for testing without a GPU) agrees with the original routines equally well on 1 and 2 processes.
 * **Checkpoint/restart**: a run restarted from a checkpoint on the same number of processes is
   bit-identical to an uninterrupted run (all 2348 output files). Restarting on a different
   number of processes also works; the FFTW wisdom is regenerated automatically.
@@ -278,14 +313,21 @@ with the validation in the commit message); the others are reported here for the
    so after the time levels rotate at iterations 1 and 2 the first right-hand-side evaluation sees
    `alpha = 0` (`calcadm` runs before `bssn_RHS` resets it), the inverse 4-metric becomes infinite
    and the "NaN in …_dot" warnings appear. Carpet rotates time levels the same way, so Cactus runs
-   are affected in the same way. Setting the past levels in the initial data (or giving the lapse
-   one time level when it is fixed) would avoid it. `SPECCOSMO_NANCHECK=1` reports where NaNs
-   first appear.
+   are affected in the same way. `Carpet::init_fill_timelevels = "yes"` copies the initial data
+   into the past levels and avoids it (in the 32³ Biermann test this changes no evolved
+   variable). `SPECCOSMO_NANCHECK=1` reports where NaNs first appear.
 9. **`diff = "Spectral_1d"` crashes** in `SpecDeriv_SpecGalMethod_Scalar2_1d` (called from
    `calcbssn`), in this build and before any of the changes above.
 10. **The `Shock2` example barely evolves.** Density, pressure and velocity are exactly unchanged
     after its 250 iterations with `Spectral`, `Finite4` and the pre-fix code alike; only `bb_z`,
     `psib0` and `divb` grow from round-off. (The other 7×7×N examples were not checked.)
+11. **Some perturbation variables are at round-off level.** In the 32³ Biermann test the
+    traceless extrinsic curvature `bssn_A` is ≈2e-8, about the double-precision round-off of
+    TrK ≈ 9e7 that it is computed from, and `tau_dark` (≈ρ−ρ) and the seed magnetic field are
+    similar. These differ by 10–30 % between compilers (e.g. with and without fused
+    multiply-add, which is what makes macOS/arm64 and Linux/x86 results differ), while the
+    background agrees to 1e-13. Results for these quantities are only meaningful where they
+    are well above that level.
 
 ## Repository layout
 
@@ -302,4 +344,5 @@ examples/par/      parameter files (Biermann_VIZ_128_GRc.par is the GUI default)
 
 On an Apple M1, one right-hand-side evaluation of the Biermann setup at 32³ takes about 2 s on
 one process; nearly all of it is in the physics routines (`MHD_RHS`, `Dark_RHS`, `bssn_RHS`,
-`MHD_Tmunu`). A timer report by routine is printed at the end of every run.
+`MHD_Tmunu`). A timer report by routine is printed at the end of every run. See *NVIDIA GPUs*
+for timings on a GPU machine.

@@ -137,9 +137,10 @@ def update_job(job):
 class Remote:
     def __init__(self, profile):
         self.p = profile
-        # ssh control sockets: Unix socket paths are limited to 104 bytes on macOS
+        # ssh control sockets: Unix socket paths are limited to 104 bytes on macOS; the path is
+        # <dir>/<40-character %C hash>, and ssh first binds a temporary name 17 characters longer
         self.cm_dir = os.path.join(CONFIG_DIR, "cm")
-        if len(self.cm_dir) + 42 > 100:
+        if len(self.cm_dir) + 1 + 40 + 17 > 103:
             self.cm_dir = "/tmp/speccosmo-cm-%d" % os.getuid()
         os.makedirs(self.cm_dir, mode=0o700, exist_ok=True)
         os.chmod(self.cm_dir, 0o700)
@@ -366,8 +367,14 @@ find_fftw() {
 configure_and_build() {  # $1 = description, $2 = log tag; compilers are the MPI wrappers on PATH
   local tag="$2" fftw; fftw="$(find_fftw)"
   [ -n "$fftw" ] && export FFTW_DIR="$fftw"
-  local cuda_flag="-DSPECCOSMO_CUDA=OFF"
-  [ "$WANT_CUDA" = 1 ] && command -v nvcc >/dev/null 2>&1 && cuda_flag="-DSPECCOSMO_CUDA=ON"
+  local cuda_flag="-DSPECCOSMO_CUDA=off"
+  if [ "$WANT_CUDA" = 1 ]; then
+    command -v nvcc >/dev/null 2>&1 || { log "no nvcc for a GPU build ($1)"; return 1; }
+    cuda_flag="-DSPECCOSMO_CUDA=on"
+    # compile for the GPU on this machine if there is one, else for the usual architectures
+    local cc; cc="$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | head -1 | tr -d ' .')"
+    [ -n "$cc" ] && cuda_flag="$cuda_flag -DCMAKE_CUDA_ARCHITECTURES=$cc"
+  fi
   rm -rf build
   cmake -S src/standalone -B build -DCMAKE_BUILD_TYPE=Release -DSPECCOSMO_THORN_DIR="$RT/src" \
         -DCMAKE_C_COMPILER=mpicc -DCMAKE_CXX_COMPILER=mpicxx -DCMAKE_Fortran_COMPILER=mpifort \
@@ -414,7 +421,12 @@ try_conda() {
     fi
     log "creating conda-forge toolchain in $tc (one time, a few minutes)"
     local pk="c-compiler cxx-compiler fortran-compiler openmpi=5 fftw=*=mpi_openmpi* hdf5=*=nompi* cmake make python"
-    [ "$WANT_CUDA" = 1 ] && pk="$pk cuda-nvcc cuda-cudart-dev libcufft-dev"
+    if [ "$WANT_CUDA" = 1 ]; then
+      pk="$pk cuda-nvcc cuda-cudart-dev libcufft-dev"
+      # not newer than the driver supports (when the driver is visible here)
+      local cv; cv="$(nvidia-smi 2>/dev/null | grep -o 'CUDA Version: [0-9]*\.[0-9]*' | awk '{print $3}')"
+      [ -n "$cv" ] && pk="$pk cuda-version=$cv"
+    fi
     MAMBA_ROOT_PREFIX="$CACHE/toolchains/mamba" "$CACHE/toolchains/bin/micromamba" create -y -q -p "$tc" -c conda-forge $pk > "$RT/conda.log" 2>&1 \
       || { log "conda toolchain failed"; tail -5 "$RT/conda.log"; return 1; }
     touch "$tc/.complete"
@@ -447,7 +459,7 @@ case "$TOOLCHAIN" in
 esac
 [ -n "$STRATEGY" ] || { log "FAILED: no toolchain worked"; exit 1; }
 MPIV="$(mpirun --version 2>&1 | head -1)"
-CUDA=0; grep -q "SPECCOSMO_CUDA:BOOL=ON" build/CMakeCache.txt 2>/dev/null && CUDA=1
+CUDA=0; grep -q "^CMAKE_CUDA_COMPILER:[A-Z]*=/" build/CMakeCache.txt 2>/dev/null && CUDA=1
 printf '{"strategy": "%s", "detail": "%s", "mpi": "%s", "cuda": %s, "host": "%s", "built": "%s"}\n' \
   "$STRATEGY" "$DETAIL" "$(echo "$MPIV" | tr -d '"')" "$CUDA" "$(hostname)" "$(date -u +%FT%TZ)" > build-info.json
 touch .complete
@@ -537,7 +549,9 @@ def job_script(profile, info, job, rt, build_info):
         if job.get("account"):
             L.append("#PBS -A %s" % job["account"])
     L += ["", "cd %s" % shlex.quote(job["run_dir"]), "date -u +%s > .started", profile.get("setup") or "",
-          "source %s/env.sh" % shlex.quote(rt)]
+          "source %s/env.sh" % shlex.quote(rt),
+          # cloud GPU containers often log in as root, which Open MPI refuses without these
+          '[ "$(id -u)" = 0 ] && export OMPI_ALLOW_RUN_AS_ROOT=1 OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1']
     exe = "%s/build/speccosmo" % rt
     launcher = profile.get("launcher", "auto")
     if launcher == "srun" and sched == "slurm":
@@ -555,7 +569,11 @@ def submit(profile_name, par_path, nprocs=1, nodes=1, walltime="01:00:00", parti
            gpus=None, name=None, log=print, recover_from=None, bundle_path=None):
     profile = get_profile(profile_name)
     info = probe(profile)
-    want_cuda = bool(gpus) and str(gpus) not in ("0", "none")
+    if gpus is None and str(profile.get("gpus", "auto")) == "auto" and info.get("scheduler") == "direct" \
+            and int(info.get("gpus") or 0) > 0:
+        gpus = "1"  # a single machine with an NVIDIA GPU: use it
+        log("found %s NVIDIA GPU(s) on %s; building with GPU support" % (info.get("gpus"), profile["host"]))
+    want_cuda = bool(gpus) and str(gpus) not in ("0", "none", "auto")
     rt, build_info = ensure_runtime(profile, info, want_cuda=want_cuda, log=log, bundle_path=bundle_path)
     with open(par_path) as fh:
         par = fh.read()
@@ -726,8 +744,10 @@ def main(argv=None):
         if k != "host":
             a.add_argument("--" + k.replace("_", "-"), dest=k)
     sub.add_parser("list")
-    for c in ("probe", "build", "remove"):
+    for c in ("probe", "remove"):
         sub.add_parser(c).add_argument("name")
+    bp = sub.add_parser("build")
+    bp.add_argument("name"); bp.add_argument("--gpu", action="store_true", help="build with NVIDIA GPU support")
     s = sub.add_parser("submit")
     s.add_argument("name"); s.add_argument("par")
     s.add_argument("--nprocs", type=int, default=1); s.add_argument("--nodes", type=int, default=1)
@@ -753,7 +773,7 @@ def main(argv=None):
         elif args.cmd == "probe":
             print(describe(probe(get_profile(args.name))))
         elif args.cmd == "build":
-            rt, bi = ensure_runtime(get_profile(args.name))
+            rt, bi = ensure_runtime(get_profile(args.name), want_cuda=args.gpu)
             print(rt); print(json.dumps(bi, indent=1))
         elif args.cmd == "submit":
             job = submit(args.name, args.par, args.nprocs, args.nodes, args.walltime, args.partition, args.account,
