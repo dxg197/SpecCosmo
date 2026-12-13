@@ -171,8 +171,8 @@ so data-center GPUs (A100, H100) are the useful ones. The macOS app has no GPU s
 
 The GPU code is compiled with `--fmad=false`, so it rounds like the CPU code. This matters: with
 fused multiply-adds the Biermann test differs from the CPU by up to 13% in `bssn_Axx` after one
-step (it amplifies round-off strongly), without them by 7e-8, the same as cuFFT vs FFTW. It costs
-no measurable time.
+step, because that variable is at round-off level (note 11); without them by 7e-8, the same as
+cuFFT vs FFTW. It costs no measurable time.
 
 Time per step (A100 40 GB with 16 CPU cores, Biermann setup, routines of the time step only; the
 initial data take about 10 minutes at 128³, once per run):
