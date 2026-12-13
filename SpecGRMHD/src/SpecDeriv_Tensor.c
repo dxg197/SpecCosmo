@@ -233,7 +233,7 @@ void SpecDeriv_SpecGalMethod_Tensor( CCTK_ARGUMENTS )
     if (rank == 0) fftw_import_wisdom_from_filename("fftw.wis");
     fftw_mpi_broadcast_wisdom(MPI_COMM_WORLD);
     
-    alloc_local = fftw_mpi_local_size_3d(sizex, sizey, sizez, MPI_COMM_WORLD, &local_n0, &local_0_start);
+    alloc_local = fftw_mpi_local_size_3d(sizez, sizey, sizex, MPI_COMM_WORLD, &local_n0, &local_0_start);
     
     struct xferinfo info1[3];
     struct xferinfo info2[3];
@@ -386,15 +386,15 @@ void SpecDeriv_SpecGalMethod_Tensor( CCTK_ARGUMENTS )
 
     }
     
-    plan_forwardxx = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,phi_inxx,phi_outxx,MPI_COMM_WORLD,FFTW_FORWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_forwardyy = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,phi_inyy,phi_outyy,MPI_COMM_WORLD,FFTW_FORWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_forwardzz = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,phi_inzz,phi_outzz,MPI_COMM_WORLD,FFTW_FORWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_forwardxy = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,phi_inxy,phi_outxy,MPI_COMM_WORLD,FFTW_FORWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_forwardxz = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,phi_inxz,phi_outxz,MPI_COMM_WORLD,FFTW_FORWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_forwardyz = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,phi_inyz,phi_outyz,MPI_COMM_WORLD,FFTW_FORWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_forwardyx = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,phi_inyx,phi_outyx,MPI_COMM_WORLD,FFTW_FORWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_forwardzx = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,phi_inzx,phi_outzx,MPI_COMM_WORLD,FFTW_FORWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_forwardzy = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,phi_inzy,phi_outzy,MPI_COMM_WORLD,FFTW_FORWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_forwardxx = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,phi_inxx,phi_outxx,MPI_COMM_WORLD,FFTW_FORWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_forwardyy = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,phi_inyy,phi_outyy,MPI_COMM_WORLD,FFTW_FORWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_forwardzz = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,phi_inzz,phi_outzz,MPI_COMM_WORLD,FFTW_FORWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_forwardxy = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,phi_inxy,phi_outxy,MPI_COMM_WORLD,FFTW_FORWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_forwardxz = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,phi_inxz,phi_outxz,MPI_COMM_WORLD,FFTW_FORWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_forwardyz = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,phi_inyz,phi_outyz,MPI_COMM_WORLD,FFTW_FORWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_forwardyx = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,phi_inyx,phi_outyx,MPI_COMM_WORLD,FFTW_FORWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_forwardzx = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,phi_inzx,phi_outzx,MPI_COMM_WORLD,FFTW_FORWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_forwardzy = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,phi_inzy,phi_outzy,MPI_COMM_WORLD,FFTW_FORWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
     
     fftw_execute(plan_forwardxx);
     fftw_execute(plan_forwardyy);
@@ -655,33 +655,33 @@ void SpecDeriv_SpecGalMethod_Tensor( CCTK_ARGUMENTS )
     //  Create Derivative_SGM, compute Inverse FT 
     
     
-    plan_backward1xx = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM1xx,Derivative_SGM1xx_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward2xx = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM2xx,Derivative_SGM2xx_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward3xx = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM3xx,Derivative_SGM3xx_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward1yy = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM1yy,Derivative_SGM1yy_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward2yy = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM2yy,Derivative_SGM2yy_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward3yy = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM3yy,Derivative_SGM3yy_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward1zz = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM1zz,Derivative_SGM1zz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward2zz = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM2zz,Derivative_SGM2zz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward3zz = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM3zz,Derivative_SGM3zz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward1xy = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM1xy,Derivative_SGM1xy_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward2xy = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM2xy,Derivative_SGM2xy_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward3xy = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM3xy,Derivative_SGM3xy_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward1xz = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM1xz,Derivative_SGM1xz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward2xz = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM2xz,Derivative_SGM2xz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward3xz = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM3xz,Derivative_SGM3xz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward1yz = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM1yz,Derivative_SGM1yz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward2yz = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM2yz,Derivative_SGM2yz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward3yz = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM3yz,Derivative_SGM3yz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward1yx = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM1xy,Derivative_SGM1xy_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward2yx = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM2xy,Derivative_SGM2xy_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward3yx = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM3xy,Derivative_SGM3xy_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward1zx = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM1xz,Derivative_SGM1xz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward2zx = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM2xz,Derivative_SGM2xz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward3zx = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM3xz,Derivative_SGM3xz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward1zy = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM1yz,Derivative_SGM1yz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward2zy = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM2yz,Derivative_SGM2yz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward3zy = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM3yz,Derivative_SGM3yz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward1xx = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM1xx,Derivative_SGM1xx_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward2xx = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM2xx,Derivative_SGM2xx_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward3xx = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM3xx,Derivative_SGM3xx_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward1yy = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM1yy,Derivative_SGM1yy_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward2yy = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM2yy,Derivative_SGM2yy_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward3yy = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM3yy,Derivative_SGM3yy_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward1zz = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM1zz,Derivative_SGM1zz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward2zz = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM2zz,Derivative_SGM2zz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward3zz = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM3zz,Derivative_SGM3zz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward1xy = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM1xy,Derivative_SGM1xy_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward2xy = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM2xy,Derivative_SGM2xy_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward3xy = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM3xy,Derivative_SGM3xy_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward1xz = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM1xz,Derivative_SGM1xz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward2xz = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM2xz,Derivative_SGM2xz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward3xz = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM3xz,Derivative_SGM3xz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward1yz = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM1yz,Derivative_SGM1yz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward2yz = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM2yz,Derivative_SGM2yz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward3yz = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM3yz,Derivative_SGM3yz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward1yx = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM1xy,Derivative_SGM1xy_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward2yx = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM2xy,Derivative_SGM2xy_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward3yx = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM3xy,Derivative_SGM3xy_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward1zx = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM1xz,Derivative_SGM1xz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward2zx = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM2xz,Derivative_SGM2xz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward3zx = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM3xz,Derivative_SGM3xz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward1zy = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM1yz,Derivative_SGM1yz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward2zy = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM2yz,Derivative_SGM2yz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward3zy = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM3yz,Derivative_SGM3yz_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
 
     fftw_execute(plan_backward1xx);
     fftw_execute(plan_backward2xx);

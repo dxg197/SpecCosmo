@@ -181,7 +181,7 @@ void FFT_INIT_Derivative( CCTK_ARGUMENTS )
     //comm = get_mpi_comm (cctkGH);
     fftw_mpi_init();
     
-    alloc_local = fftw_mpi_local_size_3d(sizex, sizey, sizez, MPI_COMM_WORLD, &local_n0, &local_0_start);
+    alloc_local = fftw_mpi_local_size_3d(sizez, sizey, sizex, MPI_COMM_WORLD, &local_n0, &local_0_start);
     
     struct xferinfo info1[3];
     struct xferinfo info2[3];
@@ -240,7 +240,7 @@ void FFT_INIT_Derivative( CCTK_ARGUMENTS )
     
     // Plan before filling the arrays: FFTW_EXHAUSTIVE planning overwrites the input and output
     // arrays while it times candidate algorithms (FFTW manual, "Planner Flags").
-    plan_forward = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,phi_in,phi_out,MPI_COMM_WORLD,FFTW_FORWARD,FFTW_EXHAUSTIVE);
+    plan_forward = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,phi_in,phi_out,MPI_COMM_WORLD,FFTW_FORWARD,FFTW_EXHAUSTIVE);
     
     for(k = 0; k < local_n0; k++) 
     {
@@ -265,9 +265,9 @@ void FFT_INIT_Derivative( CCTK_ARGUMENTS )
     Derivative_SGM3_out = fftw_alloc_complex(alloc_local);   
     
     // Plan before filling (see above)
-    plan_backward1 = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM1,Derivative_SGM1_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_EXHAUSTIVE);
-    plan_backward2 = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM2,Derivative_SGM2_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_EXHAUSTIVE);
-    plan_backward3 = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM3,Derivative_SGM3_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_EXHAUSTIVE);
+    plan_backward1 = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM1,Derivative_SGM1_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_EXHAUSTIVE);
+    plan_backward2 = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM2,Derivative_SGM2_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_EXHAUSTIVE);
+    plan_backward3 = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM3,Derivative_SGM3_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_EXHAUSTIVE);
     
     for(k = 0; k < local_n0; k++) 
     {

@@ -205,7 +205,7 @@ void SpecDeriv_SpecGalMethod_Scalar2( CCTK_ARGUMENTS )
     if (rank == 0) fftw_import_wisdom_from_filename("fftw.wis");
     fftw_mpi_broadcast_wisdom(MPI_COMM_WORLD);
     
-    alloc_local = fftw_mpi_local_size_3d(sizex, sizey, sizez, MPI_COMM_WORLD, &local_n0, &local_0_start);
+    alloc_local = fftw_mpi_local_size_3d(sizez, sizey, sizex, MPI_COMM_WORLD, &local_n0, &local_0_start);
     
     struct xferinfo info1[3];
     struct xferinfo info2[3];
@@ -274,7 +274,7 @@ void SpecDeriv_SpecGalMethod_Scalar2( CCTK_ARGUMENTS )
         }
     }
     
-    plan_forward = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,phi_in,phi_out,MPI_COMM_WORLD,FFTW_FORWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_forward = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,phi_in,phi_out,MPI_COMM_WORLD,FFTW_FORWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
     fftw_execute(plan_forward);
     
     //  Multiply i*k factor to FFTWave, create IK_FFTWavePadded
@@ -431,15 +431,15 @@ void SpecDeriv_SpecGalMethod_Scalar2( CCTK_ARGUMENTS )
    
     //  Create Derivative_SGM, compute Inverse FT 
     
-    plan_backward1 = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM1,Derivative_SGM1_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward2 = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM2,Derivative_SGM2_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward3 = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM3,Derivative_SGM3_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward11 = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM11,Derivative_SGM11_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward22 = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM22,Derivative_SGM22_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward33 = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM33,Derivative_SGM33_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward12 = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM12,Derivative_SGM12_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward13 = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM13,Derivative_SGM13_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
-    plan_backward23 = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,Derivative_SGM23,Derivative_SGM23_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward1 = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM1,Derivative_SGM1_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward2 = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM2,Derivative_SGM2_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward3 = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM3,Derivative_SGM3_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward11 = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM11,Derivative_SGM11_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward22 = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM22,Derivative_SGM22_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward33 = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM33,Derivative_SGM33_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward12 = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM12,Derivative_SGM12_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward13 = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM13,Derivative_SGM13_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_backward23 = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,Derivative_SGM23,Derivative_SGM23_out,MPI_COMM_WORLD,FFTW_BACKWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
 
     fftw_execute(plan_backward1);
     fftw_execute(plan_backward2);
