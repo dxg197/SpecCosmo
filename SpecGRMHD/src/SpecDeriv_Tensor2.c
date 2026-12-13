@@ -85,6 +85,10 @@ void SpecDeriv_Tensor_Derivative2( CCTK_ARGUMENTS, CCTK_REAL *****tensor2 )
 	jend   = cctk_lsh[1];
 	kend   = cctk_lsh[2];
     
+#ifdef SPECCOSMO_STANDALONE
+    if (SpecCosmo_SpecDeriv_Direct(cctkGH, "Tensor2", (void *)tensor2)) return;
+#endif
+
     for(k=0; k < kend; k++)
 	{
 		for(j=0; j < jend; j++)

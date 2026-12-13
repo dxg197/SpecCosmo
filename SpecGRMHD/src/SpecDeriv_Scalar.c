@@ -85,6 +85,10 @@ void SpecDeriv_Scalar_Derivative( CCTK_ARGUMENTS, CCTK_REAL **scalar )
 	jend   = cctk_lsh[1];
 	kend   = cctk_lsh[2];
     
+#ifdef SPECCOSMO_STANDALONE
+    if (SpecCosmo_SpecDeriv_Direct(cctkGH, "Scalar", (void *)scalar)) return;
+#endif
+
     for(k=0; k < kend; k++)
 	{
 		for(j=0; j < jend; j++)
