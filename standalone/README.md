@@ -140,31 +140,53 @@ The grid is split into slabs along z that match FFTW's MPI data distribution. An
 on any number of processes up to the number of interior points in z
 (`global_nz − 2·ghost_size`); for good load balance, use a process count that divides it.
 
+### Spectral derivatives on the CPU
+
+By default the spectral derivatives use a distributed FFTW-MPI real-to-complex engine in the
+runtime (`runtime/src/specderiv.c`) that replaces SpecGRMHD's `SpecDeriv_*` routines: each
+process transforms its own z slab, one forward transform per input field. It agrees with the
+original routines to round-off (see Validation) and is 1.6–1.8× faster for the whole time step
+on an M1 (64³, right-hand sides of 2 steps: 62.8 s instead of 101.9 s on one process, 43.4 s
+instead of 79.6 s on four). `SPECCOSMO_DERIV=original` selects the original routines.
+
 ### NVIDIA GPUs
 
 On Linux, a build finds a CUDA compiler by itself (`-DSPECCOSMO_CUDA=on|off|auto`, default
-`auto`) and then computes the spectral derivatives with cuFFT on the GPU whenever MPI process 0
-finds an NVIDIA GPU. The other processes keep their part of the grid and do the rest of the
-right-hand side on their CPU cores; process 0 collects each field, transforms the whole grid on
-the GPU and sends the derivatives back. `SPECCOSMO_GPU=0` turns the GPU off, `SPECCOSMO_GPU=1`
-stops with an error if none is usable, and `SPECCOSMO_DERIV_TIMING=1` prints where the
-derivative time went. The FFTW code in `SpecDeriv_*.c` stays the reference; the GPU path
-gives the same results to round-off (see Validation). Double precision is needed, so
-data-center GPUs (A100, H100) are the useful ones. The macOS app has no GPU support.
+`auto`) and then uses an NVIDIA GPU when one is present:
 
-What it gains (A100 40 GB with 16 CPU cores, Biermann setup, 16 MPI processes, time for the
-right-hand sides of one iteration):
+* **One MPI process: the whole time step runs on the GPU.** The grid-point loops of SpecGRMHD
+  (`Evolution-BSSN.c`, `Evolution-MHD.c`, `Evolution-Dark.c`, `BSSN-2-ADM.c`, `matrix.c`) are
+  compiled as CUDA kernels, one thread per grid point; the spectral derivatives (cuFFT), MoL's
+  Runge-Kutta updates and the periodic boundaries also run there. Grid variables are in managed
+  memory, so routines not yet ported (MHD_Analysis, MoL's step-size control, the initial data)
+  still work on the CPU, at the cost of moving data between CPU and GPU.
+* **Several MPI processes: only the spectral derivatives use the GPU.** Process 0 collects each
+  field, transforms the whole grid with cuFFT and sends the derivatives back; the physics runs
+  on the CPU cores of every process.
 
-| Grid | CPU only | with the GPU |
-|------|---------:|-------------:|
-| 64³  | 6.8 s    | 5.4 s (first version, without page-locked buffers) |
-| 128³ | 45.1 s   | 34.4 s       |
+`SPECCOSMO_GPU=0` turns the GPU off, `SPECCOSMO_GPU=1` stops with an error if none is usable,
+`SPECCOSMO_GPU_PHYSICS=0` keeps the physics on the CPU with one process, and
+`SPECCOSMO_DERIV_TIMING=1` prints where the derivative time went. Double precision is needed,
+so data-center GPUs (A100, H100) are the useful ones. The macOS app has no GPU support.
 
-At 128³ the transforms, including all copies to and from the GPU, take 3 s of the 34 s;
-collecting and returning the fields (MPI) another 11 s. Most of the rest is in the physics
-routines on the CPU (`bssn_RHS`, `MHD_RHS`, `Dark_RHS`, `MHD_Tmunu`), which are not ported to
-the GPU yet. Startup is dominated by FFTW planning
-in `FFT_INIT_START` (75 s at 128³), which does not depend on the GPU.
+The GPU code is compiled with `--fmad=false`, so it rounds like the CPU code. This matters: with
+fused multiply-adds the Biermann test differs from the CPU by up to 13% in `bssn_Axx` after one
+step (it amplifies round-off strongly), without them by 7e-8, the same as cuFFT vs FFTW. It costs
+no measurable time.
+
+Time per step (A100 40 GB with 16 CPU cores, Biermann setup, routines of the time step only; the
+initial data take about 10 minutes at 128³, once per run):
+
+| Grid | CPU, 16 processes | GPU, 1 process |
+|------|------------------:|---------------:|
+| 64³  | ≈3 s              | ≈7 s           |
+| 128³ | ≈46 s             | ≈41 s          |
+
+The GPU kernels themselves take about 4 s per step at 128³. The rest is MoL's step-size control
+(`MoL_RK_Adapt`), `MoL_RK45Add` and MHD_Analysis, which run on the CPU and make the data move
+between CPU and GPU memory every step; porting them is the next step. (The earlier
+derivatives-only GPU path at 128³ on 16 processes: 34 s per step, against 45 s with the original
+CPU derivatives.)
 
 ## Running on a remote computer
 
@@ -267,11 +289,14 @@ run (for example by the phase-transition analysis) are saved and restored. To re
   processes give the same evolved variables to round-off (≈1e-13) when
   `MHD_Analysis::keep_flat = "no"`. With `keep_flat = "yes"` results depend on the process
   count because of note 2 below. The same is true under Cactus.
-* **GPU** (A100, CUDA 13.2; Biermann setup at 32³, 5 iterations): the GPU path on 1 and 4
+* **GPU physics** (A100; Biermann setup at 32³, 5 iterations, one process): the full GPU time
+  step agrees with the CPU within 7e-8 (seed magnetic field ≈1e-53; everything else smaller);
+  the CPU fallback of the CUDA build agrees with a plain build within 9e-8.
+* **GPU derivatives** (A100, CUDA 13.2; Biermann setup at 32³, 5 iterations): the GPU path on 1 and 4
   processes agrees with the CPU code on 1 process as closely as the CPU code on 4 processes
   does (largest relative difference 6e-8, in the seed magnetic field of ≈1e-53; momentum 5e-9;
-  everything else ≤1e-11). The same engine with FFTW instead of cuFFT (`SPECCOSMO_DERIV=engine`,
-  for testing without a GPU) agrees with the original routines equally well on 1 and 2 processes.
+  everything else ≤1e-11). The CPU engine (FFTW-MPI, now the default) agrees with the original
+  routines within 5.3e-8 on 1, 2, 4 and 8 processes.
 * **Checkpoint/restart**: a run restarted from a checkpoint on the same number of processes is
   bit-identical to an uninterrupted run (all 2348 output files). Restarting on a different
   number of processes also works; the FFTW wisdom is regenerated automatically.
@@ -355,7 +380,6 @@ examples/par/      parameter files (Biermann_VIZ_128_GRc.par is the GUI default)
 
 ### Performance
 
-On an Apple M1, one right-hand-side evaluation of the Biermann setup at 32³ takes about 2 s on
-one process; nearly all of it is in the physics routines (`MHD_RHS`, `Dark_RHS`, `bssn_RHS`,
-`MHD_Tmunu`). A timer report by routine is printed at the end of every run. See *NVIDIA GPUs*
+On an Apple M1 (8 GB), the right-hand sides of the Biermann setup at 64³ take about 22 s per step on 4 processes. A
+128³ run needs about 16 GB of memory, so it does not fit on an 8 GB machine. A timer report by routine is printed at the end of every run. See *NVIDIA GPUs*
 for timings on a GPU machine.
