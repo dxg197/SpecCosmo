@@ -18,6 +18,14 @@ int SpecCosmo_SpecDeriv(const cGH *GH, const char *kind);
 /* Replaces SpecDeriv_<Kind>_Derivative[2](GH, array) as a whole, copies included; returns 0 when
  * the original routine should run instead. */
 int SpecCosmo_SpecDeriv_Direct(const cGH *GH, const char *kind, void *array);
+/* MoL_RK_Adapt on the GPU when the physics runs there (gpu.c); returns 0 to run MoL's own code */
+int SpecCosmo_RK_Adapt(const cGH *GH, int nvars, const CCTK_INT *var_index, int narrays, CCTK_REAL *temp_diff);
+int scgpu_reduce(const double *data, const int lo[3], const int hi[3], const int ash[3], const int lbnd[3],
+                 const int gsh[3], int weighted, double res[9]);
+int scgpu_rk_adapt(const double *old, const double *upd, const double *err, double *temp_diff, const int lo[3],
+                   const int hi[3], const int ash[3]);
+void scgpu_prefetch(void *p, size_t bytes, int to_device);
+void scgpu_prefetch_wait(void);
 
 /* GPU backend (specderiv_cuda.cu); only present in builds with CUDA. */
 int scgpu_init(char *name, int namelen);

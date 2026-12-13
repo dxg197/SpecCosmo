@@ -8,6 +8,9 @@
 #include <stdlib.h>
 
 #include "ExternalVariables.h"
+#ifdef SPECCOSMO_STANDALONE
+#include "speccosmo_specderiv.h" /* MoL_RK_Adapt on the GPU */
+#endif
 
 void MoL_Adams_Adapt(CCTK_ARGUMENTS);
 void MoL_AMAdd(CCTK_ARGUMENTS);
@@ -364,6 +367,10 @@ void MoL_RK_Adapt(CCTK_ARGUMENTS)
   }
   
   /* potentially change dt here */
+#ifdef SPECCOSMO_STANDALONE
+  if (SpecCosmo_RK_Adapt(cctkGH, MoLNumEvolvedVariables, EvolvedVariableIndex, MoLNumEvolvedArrayVariables, temp_diff))
+    return;
+#endif
   
 
     

@@ -168,6 +168,11 @@ int CCTKi_Strcmpi(const char *a, const char *b);
 extern int CCTKi_gpu_physics;
 extern int CCTKi_gpu_loops;
 int CCTKi_GpuLoopSelected(const char *file, int line);
+/* gpu.c: with the physics on the GPU, move all grid data to the CPU before routines that run
+ * there (MHD_Analysis, output) and back afterwards; no-ops otherwise */
+void CCTKi_GpuDataToHost(void);
+void CCTKi_GpuDataToDevice(void);
+int CCTKi_GpuReduce(const cGH *GH, const double *data, const int lo[3], const int hi[3], int weighted, double res[9]);
 void CCTKi_ChooseGpuPhysics(int nprocs);
 void *CCTKi_DataAlloc(size_t bytes);
 void CCTKi_DataFree(void *p);

@@ -331,8 +331,10 @@ int main(int argc, char **argv) {
       if (rank == 0) { printf("INFO (driver): copied the initial data into the past time levels\n"); fflush(stdout); }
     }
     CCTKi_ScheduleTraverse("CPINITIAL", GH);
+    CCTKi_GpuDataToHost();
     CCTKi_ScheduleTraverse("ANALYSIS", GH);
     CCTKi_OutputGH(GH);
+    CCTKi_GpuDataToDevice();
     if (cctki_par_ioutil_.checkpoint_ID) CCTKi_Checkpoint(GH, "initial data");
   }
 
@@ -346,8 +348,10 @@ int main(int argc, char **argv) {
     CCTKi_ScheduleTraverse("EVOL", GH);
     CCTKi_ScheduleTraverse("POSTSTEP", GH);
     CCTKi_ScheduleTraverse("CHECKPOINT", GH);
+    CCTKi_GpuDataToHost();
     CCTKi_ScheduleTraverse("ANALYSIS", GH);
     CCTKi_OutputGH(GH);
+    CCTKi_GpuDataToDevice();
     int every = cctki_par_ioutil_.checkpoint_every;
     double hours = cctki_par_ioutil_.checkpoint_every_walltime_hours;
     int do_cp = every > 0 && GH->cctk_iteration % every == 0;

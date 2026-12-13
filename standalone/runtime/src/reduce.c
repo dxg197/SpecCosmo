@@ -89,6 +89,16 @@ static void acc_allreduce(acc_t *a) {
   if (gnan) a->min = a->max = a->maxabs = NAN;
 }
 
+/* with the physics on the GPU, a real grid function is reduced there (gpu.c) */
+static int gpu_reduce(const cGH *GH, const void *data, const int lo[3], const int hi[3], acc_t *a) {
+  double r[9];
+  if (!CCTKi_GpuReduce(GH, (const double *)data, lo, hi, CCTKi_grid.reduce_include_boundary, r)) return 0;
+  a->min = r[0]; a->max = r[1]; a->sum = r[2]; a->sumabs = r[3]; a->sumsq = r[4]; a->maxabs = r[5];
+  a->prod = r[6]; a->count = r[7];
+  if (r[8] != 0) a->min = a->max = a->maxabs = NAN;
+  return 1;
+}
+
 int CCTKi_ReduceVar(const cGH *GH, int h, int vi, int tl, double *result) {
   int gi = CCTK_GroupIndexFromVarI(vi);
   if (gi < 0) return -1;
@@ -104,6 +114,9 @@ int CCTKi_ReduceVar(const cGH *GH, int h, int vi, int tl, double *result) {
   if (G->gtype == CCTK_GF) {
     int lo[3], hi[3];
     CCTKi_ReductionRange(GH, lo, hi);
+    if (!isint && gpu_reduce(GH, data, lo, hi, &a)) {
+      acc_allreduce(&a);
+    } else
     for (int k = lo[2]; k < hi[2]; k++)
       for (int j = lo[1]; j < hi[1]; j++)
         for (int i = lo[0]; i < hi[0]; i++) {
@@ -133,6 +146,9 @@ int CCTKi_ReduceVarMulti(const cGH *GH, int vi, int nh, const int *handles, doub
   if (G->gtype == CCTK_GF) {
     int lo[3], hi[3];
     CCTKi_ReductionRange(GH, lo, hi);
+    if (!isint && gpu_reduce(GH, data, lo, hi, &a)) {
+      acc_allreduce(&a);
+    } else
     for (int k = lo[2]; k < hi[2]; k++)
       for (int j = lo[1]; j < hi[1]; j++)
         for (int i = lo[0]; i < hi[0]; i++) {

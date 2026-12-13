@@ -313,3 +313,117 @@ extern "C" int scgpu_sync(double *const *vars, int nv, int nx, int ny, int nz, i
   CK(cudaDeviceSynchronize());
   return 1;
 }
+
+/* ------------------------------------------------------------------ reductions (reduce.c)
+ * CarpetReduce semantics over the box lo..hi of a grid function: min, max, weighted sum, sum of
+ * |v|, sum of v^2, max |v|, product, weighted count, NaN flag. A fixed launch shape and a fixed
+ * order of combining make the result reproducible from run to run; sums differ from the CPU's
+ * sequential order at round-off. */
+struct red_acc {
+  double min, max, sum, sumabs, sumsq, maxabs, prod, count;
+  int nan;
+};
+__device__ static void red_init(red_acc &a) {
+  a.min = HUGE_VAL; a.max = -HUGE_VAL; a.sum = a.sumabs = a.sumsq = a.maxabs = 0; a.prod = 1; a.count = 0; a.nan = 0;
+}
+__device__ static void red_merge(red_acc &a, const red_acc &b) {
+  a.min = fmin(a.min, b.min); a.max = fmax(a.max, b.max);
+  a.sum += b.sum; a.sumabs += b.sumabs; a.sumsq += b.sumsq; a.maxabs = fmax(a.maxabs, b.maxabs);
+  a.prod *= b.prod; a.count += b.count; a.nan |= b.nan;
+}
+#define RED_BLOCKS 512
+#define RED_THREADS 256
+__global__ static void __launch_bounds__(RED_THREADS)
+reduce_kernel(const double *d, int i0, int ni, int j0, int nj, int k0, int nk, int ax, int ay,
+              int lb0, int lb1, int lb2, int g0, int g1, int g2, int weighted, red_acc *out) {
+  __shared__ red_acc sh[RED_THREADS];
+  red_acc a;
+  red_init(a);
+  const long long n = (long long)ni * nj * nk;
+  for (long long q = blockIdx.x * (long long)blockDim.x + threadIdx.x; q < n; q += (long long)gridDim.x * blockDim.x) {
+    int i = i0 + (int)(q % ni), j = j0 + (int)((q / ni) % nj), k = k0 + (int)(q / ((long long)ni * nj));
+    double v = d[i + (size_t)ax * (j + (size_t)ay * k)];
+    double w = 1.0;
+    if (weighted) {
+      int p0 = i + lb0, p1 = j + lb1, p2 = k + lb2;
+      if (g0 > 1 && (p0 == 0 || p0 == g0 - 1)) w *= 0.5;
+      if (g1 > 1 && (p1 == 0 || p1 == g1 - 1)) w *= 0.5;
+      if (g2 > 1 && (p2 == 0 || p2 == g2 - 1)) w *= 0.5;
+    }
+    if (v != v) a.nan = 1;
+    a.min = fmin(a.min, v); a.max = fmax(a.max, v);
+    a.sum += w * v; a.sumabs += w * fabs(v); a.sumsq += w * v * v; a.maxabs = fmax(a.maxabs, fabs(v));
+    a.prod *= v; a.count += w;
+  }
+  sh[threadIdx.x] = a;
+  __syncthreads();
+  for (int s = RED_THREADS / 2; s > 0; s >>= 1) {
+    if ((int)threadIdx.x < s) red_merge(sh[threadIdx.x], sh[threadIdx.x + s]);
+    __syncthreads();
+  }
+  if (threadIdx.x == 0) out[blockIdx.x] = sh[0];
+}
+extern "C" int scgpu_reduce(const double *data, const int lo[3], const int hi[3], const int ash[3], const int lbnd[3],
+                            const int gsh[3], int weighted, double res[9]) {
+  static red_acc *d_out;
+  static red_acc h_out[RED_BLOCKS];
+  if (!d_out && cudaMalloc(&d_out, sizeof(red_acc) * RED_BLOCKS) != cudaSuccess) return 0;
+  int ni = hi[0] - lo[0], nj = hi[1] - lo[1], nk = hi[2] - lo[2];
+  if (ni <= 0 || nj <= 0 || nk <= 0) return 0;
+  reduce_kernel<<<RED_BLOCKS, RED_THREADS>>>(data, lo[0], ni, lo[1], nj, lo[2], nk, ash[0], ash[1], lbnd[0], lbnd[1],
+                                              lbnd[2], gsh[0], gsh[1], gsh[2], weighted, d_out);
+  CK(cudaGetLastError());
+  CK(cudaMemcpy(h_out, d_out, sizeof(red_acc) * RED_BLOCKS, cudaMemcpyDeviceToHost));
+  red_acc a = h_out[0];
+  for (int b = 1; b < RED_BLOCKS; b++) { /* the same merge, in block order, on the host */
+    const red_acc &c = h_out[b];
+    a.min = fmin(a.min, c.min); a.max = fmax(a.max, c.max);
+    a.sum += c.sum; a.sumabs += c.sumabs; a.sumsq += c.sumsq; a.maxabs = fmax(a.maxabs, c.maxabs);
+    a.prod *= c.prod; a.count += c.count; a.nan |= c.nan;
+  }
+  res[0] = a.min; res[1] = a.max; res[2] = a.sum; res[3] = a.sumabs; res[4] = a.sumsq; res[5] = a.maxabs;
+  res[6] = a.prod; res[7] = a.count; res[8] = a.nan;
+  return 1;
+}
+
+/* ------------------------------------------------------------- MoL_RK_Adapt (MoL/src/Adams.c)
+ * temp_diff = Error/(|Old|+|Update|) on the interior, 0 where that is not below 1 or undefined */
+__global__ static void rk_adapt_kernel(const double *old, const double *upd, const double *err, double *td, int i0,
+                                       int ni, int j0, int nj, int k0, int nk, int ax, int ay) {
+  const long long n = (long long)ni * nj * nk;
+  for (long long q = blockIdx.x * (long long)blockDim.x + threadIdx.x; q < n; q += (long long)gridDim.x * blockDim.x) {
+    int i = i0 + (int)(q % ni), j = j0 + (int)((q / ni) % nj), k = k0 + (int)(q / ((long long)ni * nj));
+    size_t x = i + (size_t)ax * (j + (size_t)ay * k);
+    double total = fabs(old[x]) + fabs(upd[x]);
+    td[x] = (total != 0.0 && fabs(err[x]) < total) ? err[x] / total : 0.0;
+  }
+}
+extern "C" int scgpu_rk_adapt(const double *old, const double *upd, const double *err, double *temp_diff,
+                              const int lo[3], const int hi[3], const int ash[3]) {
+  int ni = hi[0] - lo[0], nj = hi[1] - lo[1], nk = hi[2] - lo[2];
+  if (ni <= 0 || nj <= 0 || nk <= 0) return 1;
+  long long n = (long long)ni * nj * nk, b = (n + 255) / 256;
+  rk_adapt_kernel<<<(int)(b > 65535 ? 65535 : b), 256>>>(old, upd, err, temp_diff, lo[0], ni, lo[1], nj, lo[2], nk,
+                                                         ash[0], ash[1]);
+  CK(cudaGetLastError());
+  CK(cudaDeviceSynchronize());
+  return 1;
+}
+
+/* ------------------------------------------------- bulk moves of managed memory (main.c)
+ * Routines that stay on the CPU (MHD_Analysis, output) read many grid functions. Moving all grid
+ * data in one prefetch each way is much faster than migrating it page by page on demand. */
+extern "C" void scgpu_prefetch(void *p, size_t bytes, int to_device) {
+  if (!p || !bytes) return;
+  int dev = 0;
+  cudaGetDevice(&dev);
+#if CUDART_VERSION >= 13000
+  cudaMemLocation loc;
+  loc.type = to_device ? cudaMemLocationTypeDevice : cudaMemLocationTypeHost;
+  loc.id = to_device ? dev : 0;
+  cudaMemPrefetchAsync(p, bytes, loc, 0, 0);
+#else
+  cudaMemPrefetchAsync(p, bytes, to_device ? dev : cudaCpuDeviceId, 0);
+#endif
+}
+extern "C" void scgpu_prefetch_wait(void) { cudaDeviceSynchronize(); }

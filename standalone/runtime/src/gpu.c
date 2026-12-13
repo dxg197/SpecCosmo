@@ -40,12 +40,22 @@ void CCTKi_ChooseGpuPhysics(int nprocs) {
 #endif
 }
 
+/* the managed blocks holding grid data, for the bulk moves */
+static struct { void *p; size_t n; } *blocks;
+static int nblocks, capblocks;
+
 void *CCTKi_DataAlloc(size_t bytes) {
   void *p = NULL;
 #ifdef SPECCOSMO_CUDA
   if (CCTKi_gpu_physics) {
     p = scgpu_managed_alloc(bytes);
     if (!p) CCTKi_Fatal("out of GPU memory (%zu bytes more)", bytes);
+    if (nblocks == capblocks) {
+      capblocks = capblocks ? 2 * capblocks : 1024;
+      blocks = realloc(blocks, sizeof *blocks * (size_t)capblocks);
+    }
+    blocks[nblocks].p = p;
+    blocks[nblocks++].n = bytes;
     return p;
   }
 #endif
@@ -55,7 +65,12 @@ void *CCTKi_DataAlloc(size_t bytes) {
 
 void CCTKi_DataFree(void *p) {
 #ifdef SPECCOSMO_CUDA
-  if (CCTKi_gpu_physics) { scgpu_managed_free(p); return; }
+  if (CCTKi_gpu_physics) {
+    for (int i = 0; i < nblocks; i++)
+      if (blocks[i].p == p) { blocks[i] = blocks[--nblocks]; break; }
+    scgpu_managed_free(p);
+    return;
+  }
 #endif
   free(p);
 }
@@ -100,4 +115,59 @@ int CCTKi_GpuLoopSelected(const char *file, int line) {
     p += n + (p[n] == ',');
   }
   return 0;
+}
+
+/* SPECCOSMO_GPU_PREFETCH=0 (testing): leave the data where it is and let it migrate on demand */
+static int prefetch_on(void) {
+  static int on = -1;
+  if (on < 0) on = CCTKi_gpu_physics && !env_off("SPECCOSMO_GPU_PREFETCH");
+  return on;
+}
+void CCTKi_GpuDataToHost(void) {
+#ifdef SPECCOSMO_CUDA
+  if (!prefetch_on()) return;
+  for (int i = 0; i < nblocks; i++) scgpu_prefetch(blocks[i].p, blocks[i].n, 0);
+  scgpu_prefetch_wait();
+#endif
+}
+void CCTKi_GpuDataToDevice(void) {
+#ifdef SPECCOSMO_CUDA
+  if (!prefetch_on()) return;
+  for (int i = 0; i < nblocks; i++) scgpu_prefetch(blocks[i].p, blocks[i].n, 1);
+  scgpu_prefetch_wait();
+#endif
+}
+
+/* reduce.c: a real grid function's reduction on the GPU (0 = do it on the CPU) */
+int CCTKi_GpuReduce(const cGH *GH, const double *data, const int lo[3], const int hi[3], int weighted, double res[9]) {
+#ifdef SPECCOSMO_CUDA
+  static int on = -1;
+  if (on < 0) on = CCTKi_gpu_physics && !env_off("SPECCOSMO_GPU_REDUCE");
+  if (!on) return 0;
+  return scgpu_reduce(data, lo, hi, GH->cctk_ash, GH->cctk_lbnd, GH->cctk_gsh, weighted, res);
+#else
+  (void)GH; (void)data; (void)lo; (void)hi; (void)weighted; (void)res;
+  return 0;
+#endif
+}
+
+/* MoL_RK_Adapt: for each evolved grid function it overwrites the whole interior of temp_diff, so
+ * only the last one decides the result; compute that one on the GPU (0 = run MoL's own loops) */
+int SpecCosmo_RK_Adapt(const cGH *GH, int nvars, const CCTK_INT *var_index, int narrays, CCTK_REAL *temp_diff) {
+#ifdef SPECCOSMO_CUDA
+  static int on = -1;
+  if (on < 0) on = CCTKi_gpu_physics && !env_off("SPECCOSMO_GPU_RKADAPT");
+  if (!on || narrays > 0 || nvars <= 0) return 0;
+  int lo[3], hi[3];
+  for (int d = 0; d < 3; d++) { lo[d] = GH->cctk_nghostzones[d]; hi[d] = GH->cctk_lsh[d] - GH->cctk_nghostzones[d]; }
+  const int last = nvars - 1, vi = var_index[last];
+  const double *old = CCTK_VarDataPtrI(GH, 1, vi), *upd = CCTK_VarDataPtrI(GH, 0, vi);
+  const double *err = CCTK_VarDataPtrI(GH, last, CCTK_FirstVarIndex("MOL::ERRORESTIMATE"));
+  if (!old || !upd || !err || !temp_diff) return 0;
+  if (!scgpu_rk_adapt(old, upd, err, temp_diff, lo, hi, GH->cctk_ash)) CCTKi_Fatal("MoL_RK_Adapt on the GPU failed");
+  return 1;
+#else
+  (void)GH; (void)nvars; (void)var_index; (void)narrays; (void)temp_diff;
+  return 0;
+#endif
 }
