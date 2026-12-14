@@ -2442,12 +2442,14 @@ for (m = 1; m < 4; m++) {
   F_SS_yz_L = sqrtdetg[index]*(gg[3][0]*Tty_mhd_L[2]+gxz[index]*Txy_mhd_L[2]+gyz[index]*Tyy_mhd_L[2]+gzz[index]*Tyz_mhd_L[2]);
   F_SS_zz_L = sqrtdetg[index]*(gg[3][0]*Ttz_mhd_L[3]+gxz[index]*Txz_mhd_L[3]+gyz[index]*Tyz_mhd_L[3]+gzz[index]*Tzz_mhd_L[3]);
   
-  F_BB_xy_L = vv_x_L[1]*bb_y_L[1] - vv_y_L[1]*bb_x_L[1];
-  F_BB_yx_L = vv_y_L[2]*bb_x_L[2] - vv_x_L[2]*bb_y_L[2];
-  F_BB_xz_L = vv_x_L[1]*bb_z_L[1] - vv_z_L[1]*bb_x_L[1];
-  F_BB_zx_L = vv_z_L[3]*bb_x_L[3] - vv_x_L[3]*bb_z_L[3];
-  F_BB_yz_L = vv_y_L[2]*bb_z_L[2] - vv_z_L[2]*bb_y_L[2];
-  F_BB_zy_L = vv_z_L[3]*bb_y_L[3] - vv_y_L[3]*bb_z_L[3];
+  /* induction fluxes of the densitized field sqrt(gamma) b / alpha, like U_bb above and the
+     unreconstructed fluxes (bb_*_L/R are reconstructed from the undensitized b_*) */
+  F_BB_xy_L = (sqrtdetg[index]/alpha[index])*(vv_x_L[1]*bb_y_L[1] - vv_y_L[1]*bb_x_L[1]);
+  F_BB_yx_L = (sqrtdetg[index]/alpha[index])*(vv_y_L[2]*bb_x_L[2] - vv_x_L[2]*bb_y_L[2]);
+  F_BB_xz_L = (sqrtdetg[index]/alpha[index])*(vv_x_L[1]*bb_z_L[1] - vv_z_L[1]*bb_x_L[1]);
+  F_BB_zx_L = (sqrtdetg[index]/alpha[index])*(vv_z_L[3]*bb_x_L[3] - vv_x_L[3]*bb_z_L[3]);
+  F_BB_yz_L = (sqrtdetg[index]/alpha[index])*(vv_y_L[2]*bb_z_L[2] - vv_z_L[2]*bb_y_L[2]);
+  F_BB_zy_L = (sqrtdetg[index]/alpha[index])*(vv_z_L[3]*bb_y_L[3] - vv_y_L[3]*bb_z_L[3]);
   
   F_rho_x_R = rho_star_R[1]*vv_x_R[1];
   F_rho_y_R = rho_star_R[2]*vv_y_R[2];
@@ -2467,12 +2469,12 @@ for (m = 1; m < 4; m++) {
   F_SS_yz_R = sqrtdetg[index]*(gg[3][0]*Tty_mhd_R[2]+gxz[index]*Txy_mhd_R[2]+gyz[index]*Tyy_mhd_R[2]+gzz[index]*Tyz_mhd_R[2]);
   F_SS_zz_R = sqrtdetg[index]*(gg[3][0]*Ttz_mhd_R[3]+gxz[index]*Txz_mhd_R[3]+gyz[index]*Tyz_mhd_R[3]+gzz[index]*Tzz_mhd_R[3]);
   
-  F_BB_xy_R = vv_x_R[1]*bb_y_R[1] - vv_y_R[1]*bb_x_R[1];
-  F_BB_yx_R = vv_y_R[2]*bb_x_R[2] - vv_x_R[2]*bb_y_R[2];
-  F_BB_xz_R = vv_x_R[1]*bb_z_R[1] - vv_z_R[1]*bb_x_R[1];
-  F_BB_zx_R = vv_z_R[3]*bb_x_R[3] - vv_x_R[3]*bb_z_R[3];
-  F_BB_yz_R = vv_y_R[2]*bb_z_R[2] - vv_z_R[2]*bb_y_R[2];
-  F_BB_zy_R = vv_z_R[3]*bb_y_R[3] - vv_y_R[3]*bb_z_R[3];
+  F_BB_xy_R = (sqrtdetg[index]/alpha[index])*(vv_x_R[1]*bb_y_R[1] - vv_y_R[1]*bb_x_R[1]);
+  F_BB_yx_R = (sqrtdetg[index]/alpha[index])*(vv_y_R[2]*bb_x_R[2] - vv_x_R[2]*bb_y_R[2]);
+  F_BB_xz_R = (sqrtdetg[index]/alpha[index])*(vv_x_R[1]*bb_z_R[1] - vv_z_R[1]*bb_x_R[1]);
+  F_BB_zx_R = (sqrtdetg[index]/alpha[index])*(vv_z_R[3]*bb_x_R[3] - vv_x_R[3]*bb_z_R[3]);
+  F_BB_yz_R = (sqrtdetg[index]/alpha[index])*(vv_y_R[2]*bb_z_R[2] - vv_z_R[2]*bb_y_R[2]);
+  F_BB_zy_R = (sqrtdetg[index]/alpha[index])*(vv_z_R[3]*bb_y_R[3] - vv_y_R[3]*bb_z_R[3]);
   
   
   if ((Cwave_min[1] + Cwave_max[1] != 0.0) && (Cwave_min[2] + Cwave_max[2] != 0.0) && (Cwave_min[3] + Cwave_max[3] != 0.0)) {
