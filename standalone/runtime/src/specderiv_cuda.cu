@@ -387,7 +387,7 @@ extern "C" int scgpu_reduce(const double *data, const int lo[3], const int hi[3]
 }
 
 /* ------------------------------------------------------------- MoL_RK_Adapt (MoL/src/Adams.c)
- * temp_diff = Error/(|Old|+|Update|) on the interior, 0 where that is not below 1 or undefined */
+ * temp_diff = |Error|/(|Old|+|Update|) on the interior, 1 where that is not below 1 or is NaN (as Adams.c) */
 __global__ static void rk_adapt_kernel(const double *old, const double *upd, const double *err, double *td, int i0,
                                        int ni, int j0, int nj, int k0, int nk, int ax, int ay) {
   const long long n = (long long)ni * nj * nk;
@@ -395,7 +395,7 @@ __global__ static void rk_adapt_kernel(const double *old, const double *upd, con
     int i = i0 + (int)(q % ni), j = j0 + (int)((q / ni) % nj), k = k0 + (int)(q / ((long long)ni * nj));
     size_t x = i + (size_t)ax * (j + (size_t)ay * k);
     double total = fabs(old[x]) + fabs(upd[x]);
-    td[x] = (total != 0.0 && fabs(err[x]) < total) ? err[x] / total : 0.0;
+    td[x] = err[x] == 0.0 ? 0.0 : (total != 0.0 && fabs(err[x]) < total) ? fabs(err[x]) / total : 1.0;
   }
 }
 extern "C" int scgpu_rk_adapt(const double *old, const double *upd, const double *err, double *temp_diff,

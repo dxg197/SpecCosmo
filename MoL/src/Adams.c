@@ -343,8 +343,19 @@ void Adams_setstep(CCTK_ARGUMENTS)
   DECLARE_CCTK_ARGUMENTS;
   DECLARE_CCTK_PARAMETERS;
   
-  if ((*NewDT < maximum_stepsize) && (*NewDT > minimum_stepsize)){
-  cctkGH->cctk_delta_time = *NewDT;
+  /* NewDT <= 0: no new step size yet. A request outside [minimum_stepsize, maximum_stepsize]
+     is clamped (it used to be ignored, so a step that had to shrink below the minimum stayed at
+     the old, larger size without a message). */
+  if (isfinite(*NewDT) && *NewDT > 0.0) {
+    CCTK_REAL dt = *NewDT;
+    if (dt > maximum_stepsize) dt = maximum_stepsize;
+    if (dt < minimum_stepsize) {
+      dt = minimum_stepsize;
+      CCTK_VWarn(1, __LINE__, __FILE__, CCTK_THORNSTRING,
+                 "adaptive step size: the error estimate asks for dt = %g, below minimum_stepsize = %g; using the minimum",
+                 (double)*NewDT, (double)minimum_stepsize);
+    }
+    cctkGH->cctk_delta_time = dt;
   }
   //CCTK_VInfo (CCTK_THORNSTRING, "Setting time step to %g", (double)cctkGH->cctk_delta_time);
   
@@ -354,6 +365,10 @@ void MoL_RK_Adapt(CCTK_ARGUMENTS)
 {
   DECLARE_CCTK_ARGUMENTS;
   DECLARE_CCTK_PARAMETERS;
+
+  /* MoL_PostStep runs after every substep, but only the error estimate of the completed step
+     (substep counter 0) is used, and each pass overwrites temp_diff */
+  if (*MoL_Intermediate_Step != 0) return;
   
   CCTK_INT i, j, k, index;  
   CCTK_REAL total;
@@ -390,10 +405,15 @@ void MoL_RK_Adapt(CCTK_ARGUMENTS)
 			
 			total = fabs(OldVar[index]) + fabs(UpdateVar[index]);
 
-			if ((total != 0.0) && (fabs(ErrorVar[index]) < total)) {
-				temp_diff[index] = ErrorVar[index]/total;
-			} else {
+			/* relative error |E|/(|old|+|new|), at most 1. Errors of 100% or more and NaNs
+			   count as 1 (they were counted as 0, which hid a blowing-up point from the step
+			   size control); |.| so that the Maximum/Minimum/Average step types work. */
+			if (ErrorVar[index] == 0.0) {
 				temp_diff[index] = 0.0;
+			} else if ((total != 0.0) && (fabs(ErrorVar[index]) < total)) {
+				temp_diff[index] = fabs(ErrorVar[index])/total;
+			} else {
+				temp_diff[index] = 1.0;
 			}
 			
 			//if (fabs(temp_diff[index]) > 1.0e-20) {
@@ -422,10 +442,15 @@ void MoL_RK_Adapt(CCTK_ARGUMENTS)
 			
 			total = fabs(OldVar[index]) + fabs(UpdateVar[index]);
 
-			if ((total != 0.0) && (fabs(ErrorVar[index]) < total)) {
-				temp_diff[index] = (ErrorVar[index])/total;
-			} else {
+			/* relative error |E|/(|old|+|new|), at most 1. Errors of 100% or more and NaNs
+			   count as 1 (they were counted as 0, which hid a blowing-up point from the step
+			   size control); |.| so that the Maximum/Minimum/Average step types work. */
+			if (ErrorVar[index] == 0.0) {
 				temp_diff[index] = 0.0;
+			} else if ((total != 0.0) && (fabs(ErrorVar[index]) < total)) {
+				temp_diff[index] = fabs(ErrorVar[index])/total;
+			} else {
+				temp_diff[index] = 1.0;
 			}
 
 		   }

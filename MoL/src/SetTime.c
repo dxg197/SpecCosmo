@@ -417,6 +417,13 @@ void MoL_ResetTime(CCTK_ARGUMENTS)
 
 @@*/
 
+/* stage time fraction alpha[s] of an n-stage RK method; the step ends at alpha[n] = 1 (reading
+   alpha[n] from the n-element arrays was out of bounds in the last substep) */
+static CCTK_REAL stage_alpha(const CCTK_REAL *alpha, int n, int s)
+{
+  return s >= n ? 1.0 : alpha[s];
+}
+
 void MoL_ResetDeltaTime(CCTK_ARGUMENTS)
 {
 
@@ -492,21 +499,21 @@ void MoL_ResetDeltaTime(CCTK_ARGUMENTS)
       alpha_array = NULL;
     }
     cctkGH->cctk_delta_time
-      = ((alpha_array[substep + 1] - alpha_array[substep])
+      = ((stage_alpha(alpha_array, 6, substep + 1) - alpha_array[substep])
          * (* Original_Delta_Time));
   }
   else if (CCTK_EQUALS(ODE_Method,"RK65"))
   {
     const int substep = MoL_Intermediate_Steps - (* MoL_Intermediate_Step);
     cctkGH->cctk_delta_time
-      = ((alpha_array65[substep + 1] - alpha_array65[substep])
+      = ((stage_alpha(alpha_array65, 8, substep + 1) - alpha_array65[substep])
          * (* Original_Delta_Time));
   }
   else if (CCTK_EQUALS(ODE_Method,"RK87"))
   {
     const int substep = MoL_Intermediate_Steps - (* MoL_Intermediate_Step);
     cctkGH->cctk_delta_time
-      = ((alpha_array87[substep + 1] - alpha_array87[substep])
+      = ((stage_alpha(alpha_array87, 13, substep + 1) - alpha_array87[substep])
          * (* Original_Delta_Time));
   }
 #ifdef MOLDEBUG
