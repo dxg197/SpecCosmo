@@ -1783,15 +1783,15 @@ void Reconstruction(CCTK_ARGUMENTS)
   F_tau_y[index] = alpha[index]*sqrtdetg[index]*Tty_mhd[index]-rho_star[index]*vv_y[index];
   F_tau_z[index] = alpha[index]*sqrtdetg[index]*Ttz_mhd[index]-rho_star[index]*vv_z[index];
   
-  F_SS_xx[index] = sqrtdetg[index]*(betax[index]*Ttx_mhd[index]+gxx[index]*Txx_mhd[index]+gxy[index]*Txy_mhd[index]+gxz[index]*Txz_mhd[index]);
-  F_SS_yx[index] = sqrtdetg[index]*(betax[index]*Tty_mhd[index]+gxx[index]*Txy_mhd[index]+gxy[index]*Tyy_mhd[index]+gxz[index]*Tyz_mhd[index]);
-  F_SS_zx[index] = sqrtdetg[index]*(betax[index]*Ttz_mhd[index]+gxx[index]*Txz_mhd[index]+gxy[index]*Tyz_mhd[index]+gxz[index]*Tzz_mhd[index]);
-  F_SS_xy[index] = sqrtdetg[index]*(betay[index]*Ttx_mhd[index]+gxy[index]*Txx_mhd[index]+gyy[index]*Txy_mhd[index]+gyz[index]*Txz_mhd[index]);
-  F_SS_yy[index] = sqrtdetg[index]*(betay[index]*Tty_mhd[index]+gxy[index]*Txy_mhd[index]+gyy[index]*Tyy_mhd[index]+gyz[index]*Tyz_mhd[index]);
-  F_SS_zy[index] = sqrtdetg[index]*(betay[index]*Ttz_mhd[index]+gxy[index]*Txz_mhd[index]+gyy[index]*Tyz_mhd[index]+gyz[index]*Tzz_mhd[index]);
-  F_SS_xz[index] = sqrtdetg[index]*(betaz[index]*Ttx_mhd[index]+gxz[index]*Txx_mhd[index]+gyz[index]*Txy_mhd[index]+gzz[index]*Txz_mhd[index]);
-  F_SS_yz[index] = sqrtdetg[index]*(betaz[index]*Tty_mhd[index]+gxz[index]*Txy_mhd[index]+gyz[index]*Tyy_mhd[index]+gzz[index]*Tyz_mhd[index]);
-  F_SS_zz[index] = sqrtdetg[index]*(betaz[index]*Ttz_mhd[index]+gxz[index]*Txz_mhd[index]+gyz[index]*Tyz_mhd[index]+gzz[index]*Tzz_mhd[index]);
+  F_SS_xx[index] = sqrtdetg[index]*(gtx[index]*Ttx_mhd[index]+gxx[index]*Txx_mhd[index]+gxy[index]*Txy_mhd[index]+gxz[index]*Txz_mhd[index]);
+  F_SS_yx[index] = sqrtdetg[index]*(gtx[index]*Tty_mhd[index]+gxx[index]*Txy_mhd[index]+gxy[index]*Tyy_mhd[index]+gxz[index]*Tyz_mhd[index]);
+  F_SS_zx[index] = sqrtdetg[index]*(gtx[index]*Ttz_mhd[index]+gxx[index]*Txz_mhd[index]+gxy[index]*Tyz_mhd[index]+gxz[index]*Tzz_mhd[index]);
+  F_SS_xy[index] = sqrtdetg[index]*(gty[index]*Ttx_mhd[index]+gxy[index]*Txx_mhd[index]+gyy[index]*Txy_mhd[index]+gyz[index]*Txz_mhd[index]);
+  F_SS_yy[index] = sqrtdetg[index]*(gty[index]*Tty_mhd[index]+gxy[index]*Txy_mhd[index]+gyy[index]*Tyy_mhd[index]+gyz[index]*Tyz_mhd[index]);
+  F_SS_zy[index] = sqrtdetg[index]*(gty[index]*Ttz_mhd[index]+gxy[index]*Txz_mhd[index]+gyy[index]*Tyz_mhd[index]+gyz[index]*Tzz_mhd[index]);
+  F_SS_xz[index] = sqrtdetg[index]*(gtz[index]*Ttx_mhd[index]+gxz[index]*Txx_mhd[index]+gyz[index]*Txy_mhd[index]+gzz[index]*Txz_mhd[index]);
+  F_SS_yz[index] = sqrtdetg[index]*(gtz[index]*Tty_mhd[index]+gxz[index]*Txy_mhd[index]+gyz[index]*Tyy_mhd[index]+gzz[index]*Tyz_mhd[index]);
+  F_SS_zz[index] = sqrtdetg[index]*(gtz[index]*Ttz_mhd[index]+gxz[index]*Txz_mhd[index]+gyz[index]*Tyz_mhd[index]+gzz[index]*Tzz_mhd[index]);
   
   F_BB_xy[index] = vv_x[index]*bb_y[index] - vv_y[index]*bb_x[index];
   F_BB_yx[index] = vv_y[index]*bb_x[index] - vv_x[index]*bb_y[index];
