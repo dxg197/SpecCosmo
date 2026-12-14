@@ -588,8 +588,14 @@ if (CCTK_Equals(Biermann_mode,"Nuc")) {
         
         RelativisticScale = 0.0; 
         
+        /* Relativistic battery (Bhattacharjee, Das, Mahajan et al., arXiv:1210.2170):
+           d_t B~ = alpha grad p x grad n / (q n^2), with n = rho/(m (1+eps)) and 1+eps held fixed in
+           grad n, so grad n = grad rho/(m (1+eps)) and the factor is alpha (1+eps)/(G rho^2).
+           Keeping grad eps in grad n is ill-conditioned here: p ~ rho eps, the eps-eps part of
+           grad p x grad eps must cancel, and eps varies ~1e7 times more than rho in the
+           cosmological data, so the spectral residual swamps the term (a 32^3 EW test grew B 9000x). */
         if ((rho[index] > 1.0e-30) && (geomCharge != 0.0)) { 
-        	RelativisticScale = (1.0 + epsilon[index]) / (geomCharge * rho[index] * rho[index]);
+        	RelativisticScale = alpha[index] * (1.0 + epsilon[index]) / (geomCharge * rho[index] * rho[index]);
         }
         
         gTcrossgNx = (gradPress[2][index] * gradRho[3][index] - gradPress[3][index] * gradRho[2][index]);
