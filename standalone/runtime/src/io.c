@@ -882,6 +882,106 @@ static void spectrum_hdf5(const cGH *GH, const char *name, const char *what, con
   H5Fclose(f);
 }
 
+/* Characteristic strain h_c(f) of the gravitational-wave background (needs SpecGRMHD).
+ *
+ * GW energy density as in MHD_Analysis (Garrison & Ramirez 2017, eqs. 36-39) in the TT gauge:
+ *   rho_GW = (1/8 pi) < dK^TT_ij dK^TT^ij >,  dK_ij = K_ij + H gamma_ij,  H = -<TrK>/3,
+ * where TT is the transverse-traceless projection in Fourier space (Lambda_ij,kl(k)); without it
+ * the scalar (density) modes enter eq. (36) with negative energy. With q_ij = dK_ij/gbar (indices
+ * raised with the background metric gbar delta_ij), Omega_GW = sum over modes |Lambda q|^2/(3 H^2);
+ * summing the modes in each shell gives Omega(shell), and
+ *   Omega_GW(f) = dOmega/dln k = Omega(shell) k_mean/dk,
+ *   h_c(f)      = sqrt(3 H^2 Omega_GW(f) / (2 pi^2 f^2))        (h_c^2 = f S_h),
+ * with f = c k/(2 pi) (k in 1/m, the box is N dx in metres) at the simulation time, and
+ * f_today = f * scale_output (redshifted; h_c and Omega are not propagated to today).
+ * That relation assumes waves inside the horizon (f >> H/2pi); for frozen super-horizon modes it is
+ * only formal. h_c_metric is the strain itself: the TT part of h_ij = (g_ij - <g_ij>)/a^2 with
+ * <h_ij h^ij> = 2 int h_c^2 dln f, i.e. h_c_metric^2 = (shell power of h^TT)/2 * k/dk. */
+static void output_gw_strain(cGH *GH, double a_today_units, double age) {
+  const int ikxx = CCTK_VarIndex("SpecGRMHD::kxx"), igxx = CCTK_VarIndex("SpecGRMHD::gxx");
+  if (ikxx < 0 || igxx < 0) return;
+  const char *kn[6] = {"kxx", "kyy", "kzz", "kxy", "kxz", "kyz"}, *gn[6] = {"gxx", "gyy", "gzz", "gxy", "gxz", "gyz"};
+  const CCTK_REAL *K[6], *G[6];
+  for (int c = 0; c < 6; c++) {
+    char t[64];
+    snprintf(t, sizeof t, "SpecGRMHD::%s", kn[c]);
+    K[c] = CCTK_VarDataPtrI(GH, 0, CCTK_VarIndex(t));
+    snprintf(t, sizeof t, "SpecGRMHD::%s", gn[c]);
+    G[c] = CCTK_VarDataPtrI(GH, 0, CCTK_VarIndex(t));
+    if (!K[c] || !G[c]) return;
+  }
+  const double TrK_avg = analysis_scalar(GH, "mhd_analysis::TrK_avg");
+  const double H = -TrK_avg / 3.0; /* 1/s (code units are seconds) */
+  if (!(H > 0)) return;
+  const int *ash = GH->cctk_ash, *lsh = GH->cctk_lsh, *ng = GH->cctk_nghostzones;
+  const size_t npts = (size_t)ash[0] * ash[1] * ash[2];
+  /* background metric: mean of the diagonal over the interior */
+  double gs = 0, cnt = 0, tot[2];
+  for (int k = ng[2]; k < lsh[2] - ng[2]; k++)
+    for (int j = ng[1]; j < lsh[1] - ng[1]; j++)
+      for (int i = ng[0]; i < lsh[0] - ng[0]; i++) {
+        size_t o = i + (size_t)ash[0] * (j + (size_t)ash[1] * k);
+        gs += G[0][o] + G[1][o] + G[2][o];
+        cnt += 3;
+      }
+  double loc[2] = {gs, cnt};
+  MPI_Allreduce(loc, tot, 2, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+  const double gbar = tot[0] / tot[1];
+  CCTK_REAL *q = malloc(6 * npts * sizeof *q);
+  if (!q) CCTKi_Fatal("gw strain: out of memory");
+  for (size_t o = 0; o < npts; o++)
+    for (int c = 0; c < 6; c++) q[c * npts + o] = (K[c][o] + H * G[c][o]) / gbar;
+  const CCTK_REAL *qc[6];
+  for (int c = 0; c < 6; c++) qc[c] = q + c * npts;
+  sc_spectrum_t S, Sh;
+  int ok = SC_SpectrumArrays(GH, qc, 6, SC_SPEC_TT, 1, &S) != 0;
+  /* the metric perturbation itself: h_ij = (g_ij - <g_ij>)/a^2 with a^2 = gbar (mean subtracted) */
+  for (size_t o = 0; o < npts; o++)
+    for (int c = 0; c < 6; c++) q[c * npts + o] = G[c][o] / gbar;
+  ok &= SC_SpectrumArrays(GH, qc, 6, SC_SPEC_TT, 1, &Sh) != 0;
+  free(q);
+  int rank;
+  MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+  if (ok && rank == 0) {
+    const double c_light = 2.99792458e8, pi = 4.0 * atan(1.0);
+    char dir[PATH_MAX + 16], fname[PATH_MAX + 300];
+    snprintf(dir, sizeof dir, "%s/spectra", out_dir);
+    mkdir_p(dir);
+    snprintf(fname, sizeof fname, "%s/gw_strain.spectrum.asc", dir);
+    int isnew;
+    FILE *f = open_out(fname, &isnew);
+    if (!f) CCTKi_Fatal("cannot create or open the output file %s (disk full, quota, or no permission?)", fname);
+    if (isnew) {
+      fprintf(f, "# SpecCosmo gravitational-wave spectrum: characteristic strain h_c(f)\n%s", created_line);
+      fprintf(f, "# Omega_GW(f) = dOmega/dln k from the transverse-traceless part of dK_ij = K_ij + H gamma_ij\n"
+                 "# (Garrison & Ramirez 2017, eqs. 36-39); h_c = sqrt(3 H^2 Omega_GW/(2 pi^2 f^2)) (h_c^2 = f S_h);\n"
+                 "# f = c k/(2 pi) at the simulation time; f_today = f * scale_factor. One block per output time.\n"
+                 "# Omega_nonTT_shell: the same sum for the rest of dK_ij (scalar/vector modes), for comparison.\n"
+                 "# h_c assumes sub-horizon waves (f >> H/2pi); h_c_metric is from the TT metric perturbation\n"
+                 "# h_ij = (g_ij - <g_ij>)/a^2, <h_ij h^ij> = 2 int h_c^2 dln f, valid on all scales.\n");
+      fprintf(f, "# columns: 1:k[1/m] 2:f[Hz] 3:f_today[Hz] 4:mode_count 5:Omega_shell 6:Omega_GW(f) 7:h_c "
+                 "8:Omega_nonTT_shell 9:h_c_metric 10:trusted\n");
+    }
+    double total = 0;
+    for (int s = 0; s < S.nshells; s++) total += S.shell_power[s];
+    fprintf(f, "\n\n# iteration %d time %.17g scale_factor %.17g age %.17g H %.17g Omega_GW_total %.17g "
+               "f_H %.17g\n", GH->cctk_iteration, GH->cctk_time, a_today_units, age, H, total / (3 * H * H),
+            H / (2 * pi));
+    for (int s = 0; s < S.nshells; s++) {
+      const double om = S.shell_power[s] / (3 * H * H), k = S.k_mean[s];
+      if (!(k > 0)) continue;
+      const double omf = om * k / S.dk, fr = c_light * k / (2 * pi);
+      const double hc = sqrt(3 * H * H * omf / (2 * pi * pi * fr * fr));
+      const double hcm = sqrt(0.5 * Sh.shell_power[s] * k / S.dk);
+      fprintf(f, "%.10g %.10g %.10g %.0f %.17g %.17g %.17g %.17g %.17g %d\n", k, fr, fr * a_today_units,
+              S.mode_count[s], om, omf, hc, S.longitudinal[s] / (3 * H * H), hcm, (int)S.trusted[s]);
+    }
+    fclose(f);
+  }
+  SC_SpectrumFree(&S);
+  SC_SpectrumFree(&Sh);
+}
+
 static void output_spectra(cGH *GH) {
   int vis[CCTKI_MAX_VARS], nvi = 0;
   const char *list = P_SPEC.out_vars && *P_SPEC.out_vars ? P_SPEC.out_vars : P_HDF5.out_vars;
@@ -961,6 +1061,7 @@ static void output_spectra(cGH *GH) {
     }
   }
   free(used);
+  output_gw_strain(GH, a, age);
 }
 
 /* HDF5 output (and the spectra that follow it) every out_every iterations, or at values of the

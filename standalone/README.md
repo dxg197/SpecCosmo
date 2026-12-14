@@ -346,6 +346,25 @@ pick different FFT algorithms and differ at round-off level. This shows only in 
 themselves round-off noise, such as the GW spectra of the shock-tube tests. Evolved variables
 are unaffected.
 
+### Gravitational-wave strain spectrum
+
+With SpecGRMHD, each spectra output also writes `spectra/gw_strain.spectrum.asc`, one block per
+output time (iteration, time, scale factor, age, H, total Ω_GW, f_H = H/2π):
+
+| Column | Meaning |
+|---|---|
+| `k`, `f`, `f_today` | wavenumber (1/m; the box is N·dx in metres), f = c k/2π at that time, f·a today |
+| `Omega_shell`, `Omega_GW(f)` | GW energy density of the shell over ρ_c, and per ln f |
+| `h_c` | characteristic strain from the energy, h_c² = 3H²Ω_GW(f)/(2π²f²) (h_c² = f S_h) |
+| `Omega_nonTT_shell` | the same sum for the non-TT part of δK_ij (scalar and vector modes) |
+| `h_c_metric` | characteristic strain of the metric itself, ⟨h_ij h^ij⟩ = 2∫h_c² d ln f |
+
+The energy is eq. (36)–(39) of Garrison & Ramirez 2017 (CQG 34 145008), ρ_GW = ⟨δK_ij δK^ij⟩/8π with
+δK_ij = K_ij + Hγ_ij, but only for the transverse-traceless part (projected in Fourier space):
+without the projection the density modes enter that formula with negative energy. `h_c` assumes
+waves inside the horizon (f ≫ f_H); for frozen super-horizon modes (the whole box in the standard
+early-universe setups, where c/H is millimetres) use `h_c_metric`. Neither is propagated to today.
+
 ### Checkpoint and restart
 
 Set `IOUtil::checkpoint_every` (iterations), `checkpoint_every_walltime_hours` and/or

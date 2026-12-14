@@ -31,13 +31,13 @@ static struct {
   int nx, ny, nz;
   ptrdiff_t n0, n1, alloc;
   double *in;
-  fftw_complex *out[3];
-  fftw_plan plan[3];
+  fftw_complex *out[6];
+  fftw_plan plan[6];
 } W;
 
 static int setup(int nx, int ny, int nz) {
   if (W.nx == nx && W.ny == ny && W.nz == nz) return 1;
-  for (int c = 0; c < 3; c++) {
+  for (int c = 0; c < 6; c++) {
     if (W.plan[c]) fftw_destroy_plan(W.plan[c]);
     fftw_free(W.out[c]);
     W.plan[c] = NULL;
@@ -62,17 +62,32 @@ static int setup(int nx, int ny, int nz) {
   return 1;
 }
 
+/* components 3..5, only for tensor spectra */
+static int setup_tensor(void) {
+  for (int c = 3; c < 6; c++) {
+    if (W.plan[c]) continue;
+    W.out[c] = fftw_alloc_complex(W.alloc ? W.alloc : 1);
+    W.plan[c] = fftw_mpi_plan_dft_r2c_3d(W.nz, W.ny, W.nx, W.in, W.out[c], MPI_COMM_WORLD,
+                                         FFTW_ESTIMATE | FFTW_MPI_TRANSPOSED_OUT);
+    if (!W.plan[c]) return 0;
+  }
+  return 1;
+}
+
 void SC_SpectrumFree(sc_spectrum_t *s) {
   free(s->k_lower);
   memset(s, 0, sizeof *s);
 }
 
-int SC_Spectrum(const cGH *GH, const int *vi, int ncomp, int mode, int subtract_mean, sc_spectrum_t *res) {
+static int spectrum_core(const cGH *GH, const CCTK_REAL *const *fin, int ncomp, int mode, int subtract_mean,
+                         sc_spectrum_t *res) {
   memset(res, 0, sizeof *res);
   const int *lsh = GH->cctk_lsh, *ash = GH->cctk_ash, *ng = GH->cctk_nghostzones;
   const int nx = GH->cctk_gsh[0] - 2 * ng[0], ny = GH->cctk_gsh[1] - 2 * ng[1], nz = GH->cctk_gsh[2] - 2 * ng[2];
   if (nx < 2 || ny < 2 || nz < 2) return 0;
   if (!setup(nx, ny, nz)) return 0;
+  const int tensor = mode == SC_SPEC_TT;
+  if (tensor && (ncomp != 6 || !setup_tensor())) return 0;
   if (lsh[2] - 2 * ng[2] != (int)W.n0 || lsh[0] - 2 * ng[0] != nx || lsh[1] - 2 * ng[1] != ny)
     CCTKi_Fatal("spectrum: the grid's slab is not FFTW's");
   int me;
@@ -87,13 +102,12 @@ int SC_Spectrum(const cGH *GH, const int *vi, int ncomp, int mode, int subtract_
   const int nin = mode == SC_SPEC_MAGNITUDE ? 1 : ncomp;
 
   /* pack each component (or |V|) and take the means */
-  double sum[3] = {0, 0, 0}, raw2 = 0, an2 = 0, mean[3] = {0, 0, 0};
+  double sum[6] = {0}, raw2 = 0, an2 = 0, mean[6] = {0};
   for (int c = 0; c < nin; c++) {
     double s = 0, s2 = 0;
-    const CCTK_REAL *f[3];
+    const CCTK_REAL *f[6];
     for (int m = 0; m < ncomp; m++) {
-      f[m] = CCTK_VarDataPtrI(GH, 0, vi[m]);
-      if (!f[m]) CCTKi_Fatal("spectrum: %s has no storage", CCTKi_vars[vi[m]].fullname);
+      f[m] = fin[m];
     }
     for (int k = 0; k < (int)W.n0; k++)
       for (int j = 0; j < ny; j++) {
@@ -114,7 +128,8 @@ int SC_Spectrum(const cGH *GH, const int *vi, int ncomp, int mode, int subtract_
     double loc[2] = {s, s2}, glob[2];
     MPI_Allreduce(loc, glob, 2, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
     sum[c] = glob[0];
-    raw2 += glob[1];
+    const double wc = tensor && c >= 3 ? 2.0 : 1.0; /* off-diagonal tensor components count twice */
+    raw2 += wc * glob[1];
     mean[c] = glob[0] / N;
     /* second pass: subtract the mean and take the mean square of what is transformed (computing it
      * as mean(q^2) - mean^2 would cancel catastrophically when the mean dominates) */
@@ -128,7 +143,7 @@ int SC_Spectrum(const cGH *GH, const int *vi, int ncomp, int mode, int subtract_
         }
       }
     MPI_Allreduce(MPI_IN_PLACE, &a2, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
-    an2 += a2;
+    an2 += wc * a2;
     fftw_execute(W.plan[c]); /* the input is not needed again: the next component overwrites it */
   }
 
@@ -157,6 +172,52 @@ int SC_Spectrum(const cGH *GH, const int *vi, int ncomp, int mode, int subtract_
         const double mult = (i == 0 || (nx % 2 == 0 && i == nx / 2)) ? 1.0 : 2.0;
         const size_t q = (size_t)i + (size_t)nh * ((size_t)k + (size_t)nz * jl);
         double p = 0, re_k = 0, im_k = 0;
+        if (tensor) { /* transverse-traceless part of the symmetric tensor (xx yy zz xy xz yz) */
+          static const int ix[3][3] = {{0, 3, 4}, {3, 1, 5}, {4, 5, 2}};
+          const double k2t = kx * kx + ky * ky + kz * kz;
+          double full = 0, tt = 0;
+          for (int a = 0; a < 3; a++)
+            for (int b = 0; b < 3; b++) {
+              const double re = W.out[ix[a][b]][q][0], im = W.out[ix[a][b]][q][1];
+              full += re * re + im * im;
+            }
+          if (k2t > 0) {
+            const double kv[3] = {kx, ky, kz}, kn = sqrt(k2t);
+            double P[3][3];
+            for (int a = 0; a < 3; a++)
+              for (int b = 0; b < 3; b++) P[a][b] = (a == b) - kv[a] * kv[b] / (kn * kn);
+            for (int part = 0; part < 2; part++) { /* real and imaginary parts separately (P is real) */
+              double Q[3][3], PQP[3][3], trPQ = 0;
+              for (int a = 0; a < 3; a++)
+                for (int b = 0; b < 3; b++) Q[a][b] = W.out[ix[a][b]][q][part];
+              for (int a = 0; a < 3; a++)
+                for (int b = 0; b < 3; b++) {
+                  double v = 0;
+                  for (int c2 = 0; c2 < 3; c2++)
+                    for (int d2 = 0; d2 < 3; d2++) v += P[a][c2] * Q[c2][d2] * P[d2][b];
+                  PQP[a][b] = v;
+                }
+              for (int a = 0; a < 3; a++)
+                for (int b = 0; b < 3; b++) trPQ += P[a][b] * Q[b][a];
+              for (int a = 0; a < 3; a++)
+                for (int b = 0; b < 3; b++) {
+                  const double l = PQP[a][b] - 0.5 * P[a][b] * trPQ;
+                  tt += l * l;
+                }
+            }
+          }
+          p = tt;
+          re_k = full - tt; /* reused below as the non-TT power */
+          const double km0 = sqrt(k2t);
+          if (k2t == 0) { dc += full * norm; continue; }
+          const int b0 = (int)floor(km0 / dk + 0.5);
+          if (b0 >= nb) continue;
+          acc[4 * b0] += mult * p * norm;
+          acc[4 * b0 + 1] += mult * re_k * norm;
+          acc[4 * b0 + 2] += mult;
+          acc[4 * b0 + 3] += mult * km0;
+          continue;
+        }
         for (int c = 0; c < nin; c++) {
           const double re = W.out[c][q][0], im = W.out[c][q][1];
           p += re * re + im * im;
@@ -186,7 +247,7 @@ int SC_Spectrum(const cGH *GH, const int *vi, int ncomp, int mode, int subtract_
     if (tot[4 * b + 2] > 0) last = b;
   const int ns = last;
   res->nshells = ns;
-  res->ncomp = nin;
+  res->ncomp = nin > 3 ? 3 : nin;
   res->k_lower = calloc((size_t)11 * (ns ? ns : 1), sizeof(double));
   double *col[11];
   for (int c = 0; c < 11; c++) col[c] = res->k_lower + (size_t)c * ns;
@@ -218,7 +279,7 @@ int SC_Spectrum(const cGH *GH, const int *vi, int ncomp, int mode, int subtract_
       res->P[s] = V * S / n;
       res->Delta2[s] = pow(res->k_mean[s], 3) * res->P[s] / (2 * pi * pi);
     } else res->k_mean[s] = res->P[s] = res->Delta2[s] = NAN;
-    total += S;
+    total += S + (tensor ? tot[4 * b + 1] : 0.0);
   }
   const double ms = an2 / N; /* mean of the transformed field squared */
   res->dk = dk;
@@ -226,7 +287,7 @@ int SC_Spectrum(const cGH *GH, const int *vi, int ncomp, int mode, int subtract_
   res->dc_power = tot[4 * nb];
   res->mean_square = ms;
   res->parseval_error = ms > 0 ? fabs(total - ms) / ms : fabs(total - ms);
-  for (int c = 0; c < nin; c++) res->mean[c] = mean[c];
+  for (int c = 0; c < nin && c < 3; c++) res->mean[c] = mean[c];
   res->mean_square_raw = raw2 / N; /* mean of q^2 (or |V|^2) before subtracting the mean */
   for (int a = 0; a < 3; a++) res->L[a] = L[a];
   res->n[0] = nx;
@@ -235,4 +296,18 @@ int SC_Spectrum(const cGH *GH, const int *vi, int ncomp, int mode, int subtract_
   (void)sum;
   free(tot);
   return 1;
+}
+
+int SC_Spectrum(const cGH *GH, const int *vi, int ncomp, int mode, int subtract_mean, sc_spectrum_t *res) {
+  const CCTK_REAL *f[3] = {NULL, NULL, NULL};
+  for (int m = 0; m < ncomp && m < 3; m++) {
+    f[m] = CCTK_VarDataPtrI(GH, 0, vi[m]);
+    if (!f[m]) CCTKi_Fatal("spectrum: %s has no storage", CCTKi_vars[vi[m]].fullname);
+  }
+  return spectrum_core(GH, f, ncomp, mode, subtract_mean, res);
+}
+
+int SC_SpectrumArrays(const cGH *GH, const CCTK_REAL *const *f, int ncomp, int mode, int subtract_mean,
+                      sc_spectrum_t *res) {
+  return spectrum_core(GH, f, ncomp, mode, subtract_mean, res);
 }
