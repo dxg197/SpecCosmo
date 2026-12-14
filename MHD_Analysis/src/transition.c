@@ -9,10 +9,25 @@
 #include <stdlib.h> 
 #include <time.h>
 
-/* sign-preserving root: pow() of a negative coordinate was NaN, and converting NaN to an integer
-   seed is undefined (0 on arm64, INT64_MIN on x86), so all points with x < 0 (or y < 0) got the
-   same, platform-dependent phases. Unchanged for positive arguments. */
-static double sroot(double v, double p) { return copysign(pow(fabs(v), p), v); }
+/* Portable pseudo-random numbers in [-0.5, 0.5) (splitmix64): the same on every platform and
+   compiler. The velocity field used rand() (different on macOS and glibc) seeded from the 19th
+   digit of x^(1/3), which changed with every rounding of the expanding coordinates, so each call
+   drew a new realisation. Now the seeds are the periodic global grid indices. */
+static double unit_hash(unsigned long long v)
+{
+  unsigned long long z = v + 0x9E3779B97F4A7C15ULL;
+  z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+  z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+  z = z ^ (z >> 31);
+  return (double)(z >> 11) * (1.0 / 9007199254740992.0) - 0.5;
+}
+
+/* share of the window [lo, hi] in ln a covered by the step from a0 to a1 */
+static double window_share(double a0, double a1, double lo, double hi)
+{
+  const double l = fmax(a0, lo), h = fmin(a1, hi);
+  return (h > l && hi > lo) ? log(h / l) / log(hi / lo) : 0.0;
+}
 
 #define pi 3.141592653589793238462643383279502884197169399375105820974944592307816406286208998628034825342117068
 #define Speed_Light 2.99792458e8 
@@ -20,73 +35,84 @@ static double sroot(double v, double p) { return copysign(pow(fabs(v), p), v); }
 #define Second 1.0
 
 void Transition(CCTK_ARGUMENTS);
-void Add_Velocity(CCTK_ARGUMENTS, CCTK_REAL vv_add, CCTK_REAL aa_norm);
+void Add_Velocity(CCTK_ARGUMENTS, CCTK_REAL vv_add, CCTK_REAL aa_norm, CCTK_INT phase_seed);
 
+
+/* Phase transitions, once per time step at PRESTEP: the previous step's end state is then on time
+   level 1 and the analysis scalars (scale factor, H, age) belong to it.
+   A transition lasts from a = X_scale to X_final = X_scale*sqrt(1 + trans_time_X/(H t)), fixed when
+   the window is entered (trans_time_X Hubble times; in the radiation era sqrt(1 + 2 trans_time_X)).
+   Each step injects the share of the window, in ln a, that it covered, so the total velocity added
+   is maxvel_X however many steps land in the window. The full maxvel_X used to be added at every
+   right-hand-side evaluation inside the window (30 times at EW, 6 or 12 at QCD in the historic 64^3
+   runs), so the total depended on the step size. After a restart inside a window the window end is
+   recomputed and the step that straddles the restart is not injected. */
+static CCTK_REAL a_last = -1.0, EW_final = 0.0, QCD_final = 0.0;
 
 void Transition(CCTK_ARGUMENTS)
 {
   DECLARE_CCTK_ARGUMENTS;
   DECLARE_CCTK_PARAMETERS;
-  
-/*  Declare local variables */
+
+if (calc_transition) {
 
     CCTK_INT handle,ierr;
-    CCTK_REAL aa_norm, scale_factor, Hubble, time, EW_scale_final, QCD_scale_final;
-  	
+    CCTK_REAL aa_norm, scale_factor, Hubble, time, share;
+
   	handle = CCTK_ReductionHandle("average");
 	ierr = CCTK_Reduce(cctkGH, -1, handle, 1, CCTK_VARIABLE_REAL, &scale_factor, 1, CCTK_VarIndex("MHD_Analysis::scale_output"));
 	ierr = CCTK_Reduce(cctkGH, -1, handle, 1, CCTK_VARIABLE_REAL, &Hubble, 1, CCTK_VarIndex("MHD_Analysis::HH_out_avg"));
 	ierr = CCTK_Reduce(cctkGH, -1, handle, 1, CCTK_VARIABLE_REAL, &time, 1, CCTK_VarIndex("MHD_Analysis::univ_age"));
-	
-	Hubble = Hubble/3.085678e19; 
-	
-	EW_scale_final = EW_scale*pow((time + trans_time_EW/Hubble)/time,0.5);
-	
-	QCD_scale_final = QCD_scale*pow((time + trans_time_QCD/Hubble)/time,0.5);
-	
+
+	if (!(scale_factor > 0.0) || !(time > 0.0) || !(Hubble > 0.0)) return; /* no analysis yet */
+
+	Hubble = Hubble/3.085678e19;
+
 	aa_norm = scale_factor/aa;
-	
 	if (aa_norm == 0.0) {
 		aa_norm = 1.0;
 	}
 
-if ((scale_factor >= EW_scale) && ((scale_factor <= EW_scale_final) || (CCTK_Equals(Biermann_mode,"none"))) && (time < 1.0)) {
+	if (a_last <= 0.0 || a_last > scale_factor) a_last = scale_factor; /* first call or restart */
 
-	ierr = CCTK_ParameterSet("Biermann_mode", "SpecGRMHD", "EW");
-	
-	Add_Velocity(CCTK_PASS_CTOC, maxvel_EW, aa_norm);
-	
-	printf("EW Transition \n");
+	if ((scale_factor >= EW_scale) && (time < 1.0)) {
+		if (EW_final == 0.0) EW_final = EW_scale*pow((time + trans_time_EW/Hubble)/time,0.5);
+		if (CCTK_Equals(Biermann_mode,"none")) {
+			ierr = CCTK_ParameterSet("Biermann_mode", "SpecGRMHD", "EW");
+		}
+		share = window_share(a_last, scale_factor, EW_scale, EW_final);
+		if (share > 0.0) {
+			Add_Velocity(CCTK_PASS_CTOC, maxvel_EW*share, aa_norm, 1111);
+			printf("EW Transition: %.4f of the injection (a = %.6e, window %.6e - %.6e)\n", share, scale_factor, EW_scale, EW_final);
+		}
+	}
+
+	if ((scale_factor >= QCD_scale) && (time < 1.0)) {
+		if (QCD_final == 0.0) QCD_final = QCD_scale*pow((time + trans_time_QCD/Hubble)/time,0.5);
+		if (CCTK_Equals(Biermann_mode,"none") || CCTK_Equals(Biermann_mode,"EW")) {
+			ierr = CCTK_ParameterSet("Biermann_mode", "SpecGRMHD", "QCD");
+			ierr = CCTK_ParameterSet("eps_cof", "mhd_init", "30.875");
+		}
+		share = window_share(a_last, scale_factor, QCD_scale, QCD_final);
+		if (share > 0.0) {
+			Add_Velocity(CCTK_PASS_CTOC, maxvel_QCD*share, aa_norm, 292929);
+			printf("QCD Transition: %.4f of the injection (a = %.6e, window %.6e - %.6e)\n", share, scale_factor, QCD_scale, QCD_final);
+		}
+	}
+
+	if ((scale_factor > Nuc_scale) && (CCTK_Equals(Biermann_mode,"QCD")) && (time < 1000.0)) {
+		ierr = CCTK_ParameterSet("Biermann_mode", "SpecGRMHD", "Nuc");
+		//ierr = CCTK_ParameterSet("gam", "SpecGRMHD", "1.66666666666666666666667");
+		ierr = CCTK_ParameterSet("eps_cof", "mhd_init", "1.68");
+		printf("Primoridal Nucleosynthesis \n");
+	}
+
+	a_last = scale_factor;
+}
 
 }
-	
-if ((scale_factor >= QCD_scale) && ((scale_factor <= QCD_scale_final) || (CCTK_Equals(Biermann_mode,"EW"))) && (time < 1.0)) {
 
-	ierr = CCTK_ParameterSet("Biermann_mode", "SpecGRMHD", "QCD");
-	
-	ierr = CCTK_ParameterSet("eps_cof", "mhd_init", "30.875");
-	
-	Add_Velocity(CCTK_PASS_CTOC, maxvel_QCD, aa_norm);
-	
-	printf("QCD Transition \n");
-
-}
-
-if ((scale_factor > Nuc_scale) && (CCTK_Equals(Biermann_mode,"QCD")) && (time < 1000.0)) {
-	
-	ierr = CCTK_ParameterSet("Biermann_mode", "SpecGRMHD", "Nuc");
-	
-	//ierr = CCTK_ParameterSet("gam", "SpecGRMHD", "1.66666666666666666666667");
-	
-	ierr = CCTK_ParameterSet("eps_cof", "mhd_init", "1.68");
-	
-	printf("Primoridal Nucleosynthesis \n");
-
-}
-      
-}
-
-void Add_Velocity(CCTK_ARGUMENTS, CCTK_REAL vv_add, CCTK_REAL aa_norm)
+void Add_Velocity(CCTK_ARGUMENTS, CCTK_REAL vv_add, CCTK_REAL aa_norm, CCTK_INT phase_seed)
 {
 	DECLARE_CCTK_ARGUMENTS;
   	DECLARE_CCTK_PARAMETERS;
@@ -96,13 +122,13 @@ void Add_Velocity(CCTK_ARGUMENTS, CCTK_REAL vv_add, CCTK_REAL aa_norm)
   	CCTK_INT i,j,k,m,n,p,four,handle,ierr,kx;
   	CCTK_INT istart,jstart,kstart,iend,jend,kend;
   	CCTK_INT sizex, sizey, sizez,index;
-  	CCTK_INT npoints,nghost,freq_max, seed, seed1, seed2;
+  	CCTK_INT npoints,nghost,freq_max;
   	CCTK_REAL xmin, xmax, ymin, ymax, zmin, zmax;
-  	CCTK_REAL lx,ly,lz,lx_seed,ly_seed,lz_seed,wcx,wcy,wcz,vel,phi0[10];
+  	CCTK_REAL lx,ly,lz,wcx,wcy,wcz,vel,phi0[10];
   	CCTK_REAL maxk3,uu4[4],uu3[4],igg[4][4],gg[4][4];
   	CCTK_REAL lapse, shift[4],conf,uu2;
   	CCTK_REAL beta[4],omega,shift2,w0,phase[10];
-  	CCTK_REAL ghostx,ghosty,ghostz,vv3[4],rand1,rand2;
+  	CCTK_REAL ghostx,ghosty,ghostz,vv3[4],rand1,rand2,rx,ry,rz;
   	CCTK_REAL Tmunu[4][4], SS[4], HH_geo, hubble1, golden;
   	 	
   	istart = 0;
@@ -127,17 +153,14 @@ void Add_Velocity(CCTK_ARGUMENTS, CCTK_REAL vv_add, CCTK_REAL aa_norm)
 
     //xmin = xmin0 + 0.5*CCTK_DELTA_SPACE(0)*(2*cctk_nghostzones[0]-1);
     //xmax = xmax0 - 0.5*CCTK_DELTA_SPACE(0)*(2*cctk_nghostzones[0]-1);
-    lx_seed = xmax0 - xmin0; /* the seeds keep the original length, so the random realisation is unchanged */
     lx = (cctk_gsh[0] - 2*cctk_nghostzones[0])*CCTK_DELTA_SPACE(0)/aa_norm; /* comoving periodic length N*dx/a (xmax0 - xmin0 includes the ghost zones) */ 
     
 	//ymin = ymin0 + 0.5*CCTK_DELTA_SPACE(1)*(2*cctk_nghostzones[1]-1);
     //ymax = ymax0 - 0.5*CCTK_DELTA_SPACE(1)*(2*cctk_nghostzones[1]-1);
-    ly_seed = ymax0 - ymin0; /* the seeds keep the original length, so the random realisation is unchanged */
     ly = (cctk_gsh[1] - 2*cctk_nghostzones[1])*CCTK_DELTA_SPACE(1)/aa_norm; /* comoving periodic length N*dx/a (xmax0 - xmin0 includes the ghost zones) */ 
     
 	//zmin = zmin0 + 0.5*CCTK_DELTA_SPACE(2)*(2*cctk_nghostzones[2]-1);
     //zmax = zmax0 - 0.5*CCTK_DELTA_SPACE(2)*(2*cctk_nghostzones[2]-1);
-    lz_seed = zmax0 - zmin0; /* the seeds keep the original length, so the random realisation is unchanged */
     lz = (cctk_gsh[2] - 2*cctk_nghostzones[2])*CCTK_DELTA_SPACE(2)/aa_norm; /* comoving periodic length N*dx/a (xmax0 - xmin0 includes the ghost zones) */  
 
     wcx = 2.0*pi/(lx*Meter);
@@ -174,22 +197,9 @@ void Add_Velocity(CCTK_ARGUMENTS, CCTK_REAL vv_add, CCTK_REAL aa_norm)
    	phi0[m] = 0.0;
    }
    
-   //srand(time(NULL));
-   if (CCTK_Equals(Biermann_mode,"none")) {
-   		srand(1); //changed from 1
-   }
-   if (CCTK_Equals(Biermann_mode,"EW")) {
-   		srand(1111); //changed from 11
-   }
-   if (CCTK_Equals(Biermann_mode,"QCD")) {
-   		srand(292929); //changed from 29
-   }
-   if (CCTK_Equals(Biermann_mode,"Nuc")) {
-   		srand(37373737); //changed from 37
-   }
-   
+   /* the phases depend only on the transition (1111 EW, 292929 QCD, the seeds rand() used) */
    for(i=0; i<10; i++) {
-    	phase[i] = (rand() % 1000000000)/1000000000.0 - 0.5;
+    	phase[i] = unit_hash((unsigned long long)phase_seed*16ULL + (unsigned long long)i);
     	//printf("phase = %e \n",phase[i]);
    }
    
@@ -209,7 +219,16 @@ void Add_Velocity(CCTK_ARGUMENTS, CCTK_REAL vv_add, CCTK_REAL aa_norm)
   	 			SS[m] = 0.0;
 			}
 			
-			lapse = alpha[index];
+			lapse = alpha_p[index];
+			{ /* periodic global indices: ghost points get the values of their periodic images */
+			  const int nx = cctk_gsh[0] - 2*cctk_nghostzones[0], ny = cctk_gsh[1] - 2*cctk_nghostzones[1], nz = cctk_gsh[2] - 2*cctk_nghostzones[2];
+			  const int ix = (((cctk_lbnd[0] + i - cctk_nghostzones[0]) % nx) + nx) % nx;
+			  const int iy = (((cctk_lbnd[1] + j - cctk_nghostzones[1]) % ny) + ny) % ny;
+			  const int iz = (((cctk_lbnd[2] + k - cctk_nghostzones[2]) % nz) + nz) % nz;
+			  rx = unit_hash(0x100000ULL + (unsigned long long)ix);
+			  ry = unit_hash(0x200000ULL + (unsigned long long)iy);
+			  rz = unit_hash(0x300000ULL + (unsigned long long)iz);
+			}
 			
 	if (random) {
 		srand(time(NULL));
@@ -219,20 +238,7 @@ void Add_Velocity(CCTK_ARGUMENTS, CCTK_REAL vv_add, CCTK_REAL aa_norm)
 	}
     
    
-    	seed1 = (long long int)((1.0e19)*sroot(x[index]/(lx_seed*aa_norm),1.0/3.0))%1000; 
-    	seed2 = (long long int)((1.0e19)*sroot(y[index]/(ly_seed*aa_norm),1.0/3.0))%1000; 
-    	if (abs(seed1) < 1) { seed1 = (long long int)((1.0e19)*sroot(x[index]/(lx_seed*aa_norm),1.0/5.0))%1000; }
-    	if (abs(seed2) < 1) { seed2 = (long long int)((1.0e19)*sroot(y[index]/(ly_seed*aa_norm),1.0/5.0))%1000; }
-    	if (abs(seed1) < 1) { seed1 = (long long int)((1.0e19)*sroot(x[index]/(lx_seed*aa_norm),1.0/7.0))%1000; }
-    	if (abs(seed2) < 1) { seed2 = (long long int)((1.0e19)*sroot(y[index]/(ly_seed*aa_norm),1.0/7.0))%1000; }
-    	if (abs(seed1) < 1) { seed1 = (long long int)((0.99e19)*sroot(x[index]/(lx_seed*aa_norm),1.0/9.0))%1000; }
-    	if (abs(seed2) < 1) { seed2 = (long long int)((0.99e19)*sroot(y[index]/(ly_seed*aa_norm),1.0/9.0))%1000; }
-    	if (abs(seed1) > 499) {seed1 = (int)pow(-1.0,seed1)*seed1;}
-    	if (abs(seed2) > 499) {seed2 = (int)pow(-1.0,seed2)*seed2;}
-    	srand(seed1);
-    	rand1 = (rand()/(RAND_MAX + 1.0)) - 0.5;
-    	srand(seed2);
-    	rand2 = (rand()/(RAND_MAX + 1.0)) - 0.5;
+    	rand1 = rx; rand2 = ry;
     
    for(n = 1; n <= freq_max; n++) { 
     
@@ -249,22 +255,8 @@ void Add_Velocity(CCTK_ARGUMENTS, CCTK_REAL vv_add, CCTK_REAL aa_norm)
     
     }
     
-    //printf("aa_norm = %e, x = %e, y = %e, z = %e, seed1 = %d, seed2 = %d, rand1 = %e, rand2 = %e, phase[1] = %e, phi0[1] = %e \n",aa_norm, x[index], y[index], z[index], seed1,seed2,rand1,rand2,phase[1],phi0[1]);
     
-    	seed1 = (long long int)((1.0e19)*sroot(x[index]/(lx_seed*aa_norm),1.0/3.0))%1000; 
-    	seed2 = (long long int)((1.0e19)*sroot(z[index]/(lz_seed*aa_norm),1.0/3.0))%1000; 
-    	if (abs(seed1) < 1) { seed1 = (long long int)((1.0e19)*sroot(x[index]/(lx_seed*aa_norm),1.0/5.0))%1000; }
-    	if (abs(seed2) < 1) { seed2 = (long long int)((1.0e19)*sroot(z[index]/(lz_seed*aa_norm),1.0/5.0))%1000; }
-    	if (abs(seed1) < 1) { seed1 = (long long int)((1.0e19)*sroot(x[index]/(lx_seed*aa_norm),1.0/7.0))%1000; }
-    	if (abs(seed2) < 1) { seed2 = (long long int)((1.0e19)*sroot(z[index]/(lz_seed*aa_norm),1.0/7.0))%1000; }
-    	if (abs(seed1) < 1) { seed1 = (long long int)((0.99e19)*sroot(x[index]/(lx_seed*aa_norm),1.0/9.0))%1000; }
-    	if (abs(seed2) < 1) { seed2 = (long long int)((0.99e19)*sroot(z[index]/(lz_seed*aa_norm),1.0/9.0))%1000; }
-    	if (abs(seed1) > 499) {seed1 = (int)pow(-1.0,seed1)*seed1;}
-    	if (abs(seed2) > 499) {seed2 = (int)pow(-1.0,seed2)*seed2;}
-    	srand(seed1);
-    	rand1 = (rand()/(RAND_MAX + 1.0)) - 0.5;
-    	srand(seed2);
-    	rand2 = (rand()/(RAND_MAX + 1.0)) - 0.5;
+    	rand1 = rx; rand2 = rz;
     	
     for(n = 1; n <= freq_max; n++) {  
     
@@ -281,20 +273,7 @@ void Add_Velocity(CCTK_ARGUMENTS, CCTK_REAL vv_add, CCTK_REAL aa_norm)
     
     }
     
-    	seed1 = (long long int)((1.0e19)*sroot(y[index]/(ly_seed*aa_norm),1.0/3.0))%1000; 
-    	seed2 = (long long int)((1.0e19)*sroot(z[index]/(lz_seed*aa_norm),1.0/3.0))%1000; 
-    	if (abs(seed1) < 1) { seed1 = (long long int)((1.0e19)*sroot(y[index]/(ly_seed*aa_norm),1.0/5.0))%1000; }
-    	if (abs(seed2) < 1) { seed2 = (long long int)((1.0e19)*sroot(z[index]/(lz_seed*aa_norm),1.0/5.0))%1000; }
-    	if (abs(seed1) < 1) { seed1 = (long long int)((1.0e19)*sroot(y[index]/(ly_seed*aa_norm),1.0/7.0))%1000; }
-    	if (abs(seed2) < 1) { seed2 = (long long int)((1.0e19)*sroot(z[index]/(lz_seed*aa_norm),1.0/7.0))%1000; }
-    	if (abs(seed1) < 1) { seed1 = (long long int)((0.99e19)*sroot(y[index]/(ly_seed*aa_norm),1.0/9.0))%1000; }
-    	if (abs(seed2) < 1) { seed2 = (long long int)((0.99e19)*sroot(z[index]/(lz_seed*aa_norm),1.0/9.0))%1000; }
-    	if (abs(seed1) > 499) {seed1 = (int)pow(-1.0,seed1)*seed1;}
-    	if (abs(seed2) > 499) {seed2 = (int)pow(-1.0,seed2)*seed2;}
-    	srand(seed1);
-    	rand1 = (rand()/(RAND_MAX + 1.0)) - 0.5;
-    	srand(seed2);
-    	rand2 = (rand()/(RAND_MAX + 1.0)) - 0.5;
+    	rand1 = ry; rand2 = rz;
     	
     for(n = 1; n <= freq_max; n++) { 
     
@@ -368,7 +347,7 @@ void Add_Velocity(CCTK_ARGUMENTS, CCTK_REAL vv_add, CCTK_REAL aa_norm)
       		}
     	}
     
-    uu4[0] = sqrt(1.0 + uu2)/alpha[index];
+    uu4[0] = sqrt(1.0 + uu2)/alpha_p[index];
     	
     	uu_t[index] = uu4[0];
     	uu_x[index] = uu4[1];
@@ -381,7 +360,7 @@ void Add_Velocity(CCTK_ARGUMENTS, CCTK_REAL vv_add, CCTK_REAL aa_norm)
 		beta[3] = beta_z[index];
 		
 	for(m=1; m < 4; m++) {
-  	 	vv3[m] = uu4[m]/(uu4[0]*alpha[index]) - shift[m];
+  	 	vv3[m] = uu4[m]/(uu4[0]*alpha_p[index]) - shift[m];
 	}
 	
 	vv_x[index] = vv3[1];
@@ -390,7 +369,7 @@ void Add_Velocity(CCTK_ARGUMENTS, CCTK_REAL vv_add, CCTK_REAL aa_norm)
 	
 	
 	rho_star[index] = rho[index]*uu4[0]*sqrtdetg[index];
-	rho_star_p[index] = 0.5*(rho_star[index]+rho_star_p_p[index]);
+	rho_star_p[index] = rho_star[index]; /* PRESTEP: MoL starts the step from time level 1 */
 	
     omega = rho[index] + pp[index] + rho[index]*epsilon[index] + trQ[index];
 		
@@ -462,12 +441,12 @@ void Add_Velocity(CCTK_ARGUMENTS, CCTK_REAL vv_add, CCTK_REAL aa_norm)
   		S_y[index] = SS[2];
   		S_z[index] = SS[3];
   		
-    	S_x_p[index] = 0.5*(S_x[index]+S_x_p_p[index]);
-  		S_y_p[index] = 0.5*(S_y[index]+S_y_p_p[index]);
-  		S_z_p[index] = 0.5*(S_z[index]+S_z_p_p[index]);
+    	S_x_p[index] = S_x[index];
+  		S_y_p[index] = S_y[index];
+  		S_z_p[index] = S_z[index];
   		
-        tau[index] = alpha[index]*sqrtdetg[index]*Tmunu[0][0]-rho_star[index];
-        tau_p[index] = 0.5*(tau[index]+tau_p_p[index]);
+        tau[index] = alpha_p[index]*sqrtdetg[index]*Tmunu[0][0]-rho_star[index];
+        tau_p[index] = tau[index];
    
    
    			}
