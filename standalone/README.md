@@ -453,9 +453,17 @@ with the validation in the commit message); the others are reported here for the
    variable). `SPECCOSMO_NANCHECK=1` reports where NaNs first appear.
 9. **`diff = "Spectral_1d"` crashes** in `SpecDeriv_SpecGalMethod_Scalar2_1d` (called from
    `calcbssn`), in this build and before any of the changes above.
-10. **The `Shock2` example barely evolves.** Density, pressure and velocity are exactly unchanged
-    after its 250 iterations with `Spectral`, `Finite4` and the pre-fix code alike; only `bb_z`,
-    `psib0` and `divb` grow from round-off. (The other 7×7×N examples were not checked.)
+10. **The shock-tube examples do not evolve, and fail the exact solution when made to.**
+    `TrK_max` defaults to 0 and the MHD right-hand side zeroes the hydro derivatives wherever
+    TrK ≥ TrK_max, which in flat space is everywhere: density, pressure and velocity stay exactly
+    at their initial values (also in the author's stored Cactus results, which the current code
+    reproduces exactly). With `specgrmhd::TrK_max = 1e30` and `Carpet::init_fill_timelevels =
+    "yes"` (note 8) shock tube 1 (ρ 1 | 0.1, p 1000 | 1, Γ = 4/3) evolves, but against the exact
+    relativistic Riemann solution (p* = 28.8, v* = 0.911, shock speed 0.956) the density is off by
+    ~60 % and the velocity by ~0.35 on average at t = 0.8, with the pressure at its floor in much
+    of the grid. The original physics code (c866531 plus the time-level fill) fails the same way
+    and goes NaN at t = 1.28, so this is not a regression; pseudospectral derivatives of
+    discontinuous data are the likely cause.
 11. **Some perturbation variables are at round-off level.** In the 32³ Biermann test the
     traceless extrinsic curvature `bssn_A` is ≈2e-8, about the double-precision round-off of
     TrK ≈ 9e7 that it is computed from, and `tau_dark` (≈ρ−ρ) and the seed magnetic field are
