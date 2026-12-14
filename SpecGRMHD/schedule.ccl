@@ -129,6 +129,20 @@ schedule calcadm IN MoL_PostStep BEFORE Calc_Boundaries
   WRITES: SpecGRMHD::sqrtdetg(Everywhere)
 } "Convert the bssn variables to ADM"
 
+# After the time step, with the ghost zones synchronised: calcadm in MoL_PostStep runs before
+# Calc_Boundaries, so the ADM metric, curvature and inverse metric in the ghost zones were built
+# from unsynchronised BSSN values (one step old). The evolution recomputes them before each RHS;
+# this is for the analysis (h_ij, strain, GW energy density), which also reads the ghost zones.
+schedule calcadm AS calcadm_after_step AT POSTSTEP
+{
+  LANG: C
+  READS: SpecGRMHD::bssn_variables(Everywhere)
+  WRITES: SpecGRMHD::inv_metric(Everywhere)
+  WRITES: SpecGRMHD::metric(Everywhere)
+  WRITES: SpecGRMHD::curv(Everywhere)
+  WRITES: SpecGRMHD::sqrtdetg(Everywhere)
+} "Convert the bssn variables to ADM after the step (ghost zones included)"
+
 ### Calc Stress-Energy Tensors ###
 
 schedule GROUP Tmunu IN MoL_PostStep AFTER calcadm
