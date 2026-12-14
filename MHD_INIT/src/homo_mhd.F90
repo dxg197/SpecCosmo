@@ -105,7 +105,7 @@ contains
 	end do
     
     if (rho0.ne.zero) then
-       eps = (eps_cof*Rad_Const*SIE*(itemp**4) - irho_dark)/irho - 1.0
+       eps = (eps_cof*Rad_Const*SIE*(itemp**4) - irho_dark - irad)/irho - 1.0
     else
        eps = 0.0
     end if

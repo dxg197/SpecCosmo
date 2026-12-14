@@ -388,7 +388,7 @@ run (for example by the phase-transition analysis) are saved and restored. To re
 
 ## Notes on the physics code
 
-These came up while testing. Items 3, 5–7 and 12 were fixed in the physics code (each in its own commit,
+These came up while testing. Items 3, 5–7, 12 and 14 were fixed in the physics code (each in its own commit,
 with the validation in the commit message); the others are reported here for the code's authors.
 
 1. **Random perturbations depend on the number of MPI processes.** `spec_init.F90`,
@@ -458,6 +458,17 @@ with the validation in the commit message); the others are reported here for the
     round-off zero) therefore stop evolving after the first step, and MHD_Analysis's scale
     factor, age and Hubble parameter keep their initial values. Use expanding initial data
     (`frw_linear`, as in the Biermann parameter file) or raise `TrK_max`.
+
+14. **The `homo` plasma initial data counted the radiation twice (fixed).** `homo_mhd.F90` set
+    the plasma's internal energy to the total density `eps_cof·a·T⁴` minus dark matter and
+    rest mass, but not minus `irad`, which is also set as the separate radiation field
+    `EErad`. Every other initial-data routine (`frw`, `frw_linear`, `frw_rot`, `spec_init`)
+    subtracts it. The total density was therefore twice the Friedmann density for
+    t = `itime`, and the `keep_flat` guardrail matched TrK to it, so H was √2 too large
+    (H·age = 0.707 instead of 0.5) and the plasma started at 3.39e15 K instead of
+    `itemp` = 2.85e15 K. With the fix (32³ Biermann, 30 iterations): H·age = 0.5000 at
+    every iteration, H ∝ a⁻² (0.04%), T starts at `itemp` and falls as 1/a (0.1%).
+    `turb_mhd.F90` uses the same expression but does not set `EErad`; not changed.
 
 ## Repository layout
 
