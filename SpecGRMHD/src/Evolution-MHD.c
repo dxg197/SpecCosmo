@@ -1043,7 +1043,7 @@ void MHD_Tmunu(CCTK_ARGUMENTS)
 
 	for(m=1; m < 4; m++) {
       for(n=1; n < 4; n++) {
- 	    du0_u[m] += gg[m][n]*u[n]/(2.0*alpha[index]*sqrt(1.0+fabs(uu2))); 
+ 	    du0_u[m] += gg[m][n]*u[n]/(alpha[index]*sqrt(1.0+fabs(uu2))); /* d(sqrt(1+u.u)/alpha)/du^m: no 1/2 */
  	  }
  	}
  	
