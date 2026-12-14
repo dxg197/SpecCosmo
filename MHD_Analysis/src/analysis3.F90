@@ -48,6 +48,8 @@ subroutine analysis3(CCTK_ARGUMENTS)
     
     integer calc_gauge
     integer i,j,k,m,n,o,p
+    integer aa1, bb1
+    CCTK_REAL igt3(3)
     integer shape(3), pos
     integer istart,jstart,kstart,iend,jend,kend
     integer ierr, handle, vindex
@@ -536,6 +538,15 @@ subroutine analysis3(CCTK_ARGUMENTS)
           igg3(2,1) = igxy(i,j,k)
           igg3(3,1) = igxz(i,j,k)
           igg3(3,2) = igyz(i,j,k)
+          ! gamma^ij = g^ij - g^ti g^tj / g^tt: the ig** hold the spatial block of the 4-inverse
+          igt3(1) = igtx(i,j,k)
+          igt3(2) = igty(i,j,k)
+          igt3(3) = igtz(i,j,k)
+          do aa1 = 1, 3
+            do bb1 = 1, 3
+              igg3(aa1,bb1) = igg3(aa1,bb1) - igt3(aa1)*igt3(bb1)/igtt(i,j,k)
+            end do
+          end do
           
           kk3(1,1) = kxx(i,j,k)
     	  kk3(2,2) = kyy(i,j,k)

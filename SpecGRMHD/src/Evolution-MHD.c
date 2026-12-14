@@ -507,6 +507,11 @@ if (CCTK_Equals(Biermann_mode,"Nuc")) {
         igg3[2][1] = igg3[1][2];
         igg3[3][1] = igg3[1][3];
         igg3[3][2] = igg3[2][3];
+
+        { /* gamma^ij = g^ij - g^ti g^tj / g^tt: the ig** hold the spatial block of the 4-inverse */
+          const CCTK_REAL gti[4] = {0.0, igtx[index], igty[index], igtz[index]};
+          for (int ii = 1; ii < 4; ii++) for (int jj = 1; jj < 4; jj++) igg3[ii][jj] -= gti[ii]*gti[jj]/igtt[index];
+        }
         
         sqrtdtg = sqrtdetg[index];
         

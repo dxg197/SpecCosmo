@@ -1047,6 +1047,11 @@ SC_LOOP3(k, kstart, kend, j, jstart, jend, i, istart, iend)
     igg3[2][1] = igxy[index];
     igg3[3][1] = igxz[index];
     igg3[3][2] = igyz[index];
+
+    { /* gamma^ij = g^ij - g^ti g^tj / g^tt: the ig** hold the spatial block of the 4-inverse */
+      const CCTK_REAL gti[4] = {0.0, igtx[index], igty[index], igtz[index]};
+      for (int ii = 1; ii < 4; ii++) for (int jj = 1; jj < 4; jj++) igg3[ii][jj] -= gti[ii]*gti[jj]/igtt[index];
+    }
      
      for(m=0; m < 4; m++) {
         for(n=0; n < 4; n++) {
