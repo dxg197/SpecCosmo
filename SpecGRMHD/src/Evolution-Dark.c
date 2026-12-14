@@ -1130,7 +1130,7 @@ SC_LOOP3_END
   F_SSD_xx_L = sqrtdetg[index]*(gg[1][0]*Ttx_dark_L[1]+gxx[index]*Txx_dark_L[1]+gxy[index]*Txy_dark_L[1]+gxz[index]*Txz_dark_L[1]);
   F_SSD_yx_L = sqrtdetg[index]*(gg[1][0]*Tty_dark_L[2]+gxx[index]*Txy_dark_L[2]+gxy[index]*Tyy_dark_L[2]+gxz[index]*Tyz_dark_L[2]);
   F_SSD_zx_L = sqrtdetg[index]*(gg[1][0]*Ttz_dark_L[3]+gxx[index]*Txz_dark_L[3]+gxy[index]*Tyz_dark_L[3]+gxz[index]*Tzz_dark_L[3]);
-  F_SSD_xy_L = sqrtdetg[index]*(gg[2][0]*Tty_dark_L[1]+gxy[index]*Txx_dark_L[1]+gyy[index]*Txy_dark_L[1]+gyz[index]*Txz_dark_L[1]);
+  F_SSD_xy_L = sqrtdetg[index]*(gg[2][0]*Ttx_dark_L[1]+gxy[index]*Txx_dark_L[1]+gyy[index]*Txy_dark_L[1]+gyz[index]*Txz_dark_L[1]);
   F_SSD_yy_L = sqrtdetg[index]*(gg[2][0]*Tty_dark_L[2]+gxy[index]*Txy_dark_L[2]+gyy[index]*Tyy_dark_L[2]+gyz[index]*Tyz_dark_L[2]);
   F_SSD_zy_L = sqrtdetg[index]*(gg[2][0]*Ttz_dark_L[3]+gxy[index]*Txz_dark_L[3]+gyy[index]*Tyz_dark_L[3]+gyz[index]*Tzz_dark_L[3]);
   F_SSD_xz_L = sqrtdetg[index]*(gg[3][0]*Ttx_dark_L[1]+gxz[index]*Txx_dark_L[1]+gyz[index]*Txy_dark_L[1]+gzz[index]*Txz_dark_L[1]);
