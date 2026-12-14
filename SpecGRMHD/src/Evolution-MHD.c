@@ -993,7 +993,9 @@ void MHD_Tmunu(CCTK_ARGUMENTS)
   	   ff[m] += rho_star[index]*hp*u[m] + sqrtdtg*beta2[index]*u[0]*u[m] - sqrtdtg*beta[0]*beta[m] - SSI[m]; 
      }
      } else {
-       ff[m] += rho_star[index]*hp*u[m] - SSI[m]; 
+       for(m=1; m < 4; m++) { /* was outside the loop: wrote ff[4] */
+         ff[m] += rho_star[index]*hp*u[m] - SSI[m];
+       }
      }
                 
 /* Calculate error */
