@@ -559,7 +559,11 @@ def job_script(profile, info, job, rt, build_info):
     elif job["nprocs"] == 1 and sched == "direct":
         run = "%s run.par" % shlex.quote(exe)
     else:
-        run = "mpirun -np %d %s run.par" % (job["nprocs"], shlex.quote(exe))
+        # Open MPI binds each process to a core by default; under Slurm on hyperthreaded nodes
+        # (CPUs = 2 x cores) "--ntasks=N" then asks for more cores than the allocation has and
+        # mpirun refuses to start. Binding off lets the kernel place the processes.
+        L.append('SC_BIND=""; mpirun --version 2>&1 | grep -q "Open MPI" && SC_BIND="--bind-to none"')
+        run = "mpirun $SC_BIND -np %d %s run.par" % (job["nprocs"], shlex.quote(exe))
     L += ["echo \"[speccosmo] $(hostname) $(date -u +%FT%TZ): " + run.replace('"', '\\"') + "\"", run,
           "echo $? > .exit", ""]
     return "\n".join(L)
