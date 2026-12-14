@@ -500,13 +500,16 @@ subroutine analysis3(CCTK_ARGUMENTS)
     
     IF ((rad_out_avg + rho_out_avg*eps_avg) >= (rho_out_avg + rho_dark_avg)) THEN
     	!univ_age = 1.0/(2.0*HH_temp*Second)
-    	univ_age = univ_age_p + 2.0*itime*(scale_ratio-1.0)*(scale)**2.0
+    	! exact increment of t = itime*scale**2 over the step (was 2*itime*(r-1)*scale**2, first
+    	! order in r = scale_ratio: about 1.5*(r-1) too large per step, 7.6% in age at r ~ 1.05)
+    	univ_age = univ_age_p + itime*(scale)**2.0*(1.0 - 1.0/scale_ratio**2.0)
     	univ_age_T1 = univ_age
     	scale_T1 = scale
     	!PRINT *, 'Radiation Dominated Universe'
     else IF (((rho_out_avg + rho_dark_avg) > (rad_out_avg + rho_out_avg*eps_avg)).and.((rho_out_avg + rho_dark_avg)*Density >= cosmo_constant/(8.0*pi))) THEN
     	!univ_age = 1.0/(1.5*HH_temp*Second)
-    	univ_age = univ_age_p + 1.5*univ_age_T1*(scale_ratio-1.0)*(scale/scale_T1)**1.5
+    	! exact increment of t = univ_age_T1*(scale/scale_T1)**1.5 (was first order in scale_ratio)
+    	univ_age = univ_age_p + univ_age_T1*(scale/scale_T1)**1.5*(1.0 - scale_ratio**(-1.5))
     	univ_age_T2 = univ_age
     	scale_T2 = scale
     	!PRINT *, 'Matter Dominated Universe'
