@@ -364,21 +364,19 @@ per unit mass of all matter around the time of the EW Phase Transition relative 
 electron charge per unit mass.  0.08847884 is the charge per unit mass of all matter 
 around the time of the QCD Phase Transition relative to the electron charge per unit mass.  
 7.236e21 is the ratio of the electron's charge per unit mass to the Plank charge per
-unit mass. 1 + epsilon corrects for relativistic changes to mass density */
+unit mass. (A 1 + epsilon relativistic-mass factor was dropped; see the battery term below.) */
 
-/* epsilon is divided out per point inside the loop (it was read here, outside any loop, at a
-   leftover index: one point's value everywhere on the CPU, an undefined index on the GPU) */
 geomCharge = 0.0;
 if ((CCTK_Equals(Biermann_mode,"EW")) || (CCTK_Equals(Biermann_mode,"none"))) {
-	geomCharge = (0.05122124) * charge * 7.236e21; /* / (1 + epsilon), per point below */
+	geomCharge = (0.05122124) * charge * 7.236e21;
 }
 
 if (CCTK_Equals(Biermann_mode,"QCD")) {
-	geomCharge = (0.08847884) * charge * 7.236e21; /* / (1 + epsilon), per point below */
+	geomCharge = (0.08847884) * charge * 7.236e21;
 }
 
 if (CCTK_Equals(Biermann_mode,"Nuc")) {
-	geomCharge = (0.79209766) * charge * 7.236e21; /* / (1 + epsilon), per point below */
+	geomCharge = (0.79209766) * charge * 7.236e21;
 }
 
  SC_LOOP3(k, kstart, kend, j, jstart, jend, i, istart, iend)
@@ -589,13 +587,11 @@ if (CCTK_Equals(Biermann_mode,"Nuc")) {
         RelativisticScale = 0.0; 
         
         /* Relativistic battery (Bhattacharjee, Das, Mahajan et al., arXiv:1210.2170):
-           d_t B~ = alpha grad p x grad n / (q n^2), with n = rho/(m (1+eps)) and 1+eps held fixed in
-           grad n, so grad n = grad rho/(m (1+eps)) and the factor is alpha (1+eps)/(G rho^2).
-           Keeping grad eps in grad n is ill-conditioned here: p ~ rho eps, the eps-eps part of
-           grad p x grad eps must cancel, and eps varies ~1e7 times more than rho in the
-           cosmological data, so the spectral residual swamps the term (a 32^3 EW test grew B 9000x). */
+           d_t B~ = alpha grad p x grad n / (q n^2) with the carrier density n = rho/m (rho is the rest-mass
+           density), so the factor is alpha/(G rho^2). The former (1+eps) factor (a relativistic mass
+           increase) is dropped: the thermal inertia enters the fluid's enthalpy, not the battery source. */
         if ((rho[index] > 1.0e-30) && (geomCharge != 0.0)) { 
-        	RelativisticScale = alpha[index] * (1.0 + epsilon[index]) / (geomCharge * rho[index] * rho[index]);
+        	RelativisticScale = alpha[index] / (geomCharge * rho[index] * rho[index]);
         }
         
         gTcrossgNx = (gradPress[2][index] * gradRho[3][index] - gradPress[3][index] * gradRho[2][index]);
