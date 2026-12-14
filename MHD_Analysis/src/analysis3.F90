@@ -40,6 +40,7 @@ subroutine analysis3(CCTK_ARGUMENTS)
     CCTK_REAL rho_avg, rhod_avg, pp_avg, b_x_avg, b_y_avg, b_z_avg, temp_avg, sum_lapse
     CCTK_REAL rho_avg2, rhod_avg2, rho_out_total_avg2, temp_avg2, sum_a, avg_density
     CCTK_REAL rho_avg3, rhod_avg3, rho_out_total_avg3, temp_avg3, sum_TrK, delta, delta_dot
+    CCTK_REAL cnt_TrK, gsum
     CCTK_REAL ienergy_avg, ienergy_avg2, ienergy_avg3, ienergy_d, ienergy_f 
     CCTK_REAL eps_avg
     CCTK_REAL temp_of_rel, temp_od_rel, temp_of_nonrel, temp_od_nonrel
@@ -85,22 +86,35 @@ subroutine analysis3(CCTK_ARGUMENTS)
       sum_TrK = 0.0
       sum_lapse = 0.0
       
-      DO k = kstart, kend
-       DO j = jstart, jend
-        DO i = istart, iend
+      ! Averages over the whole grid: interior points only (ghost points are copies, which
+      ! weighted them twice) and summed over all processes (each process used to average its
+      ! own slab, so the scale factor, TrK_avg and everything derived from them depended on the
+      ! number of processes)
+      cnt_TrK = 0.0
+      DO k = cctk_nghostzones(3)+1, cctk_lsh(3)-cctk_nghostzones(3)
+       DO j = cctk_nghostzones(2)+1, cctk_lsh(2)-cctk_nghostzones(2)
+        DO i = cctk_nghostzones(1)+1, cctk_lsh(1)-cctk_nghostzones(1)
 			
 		  IF (TrK(i,j,k) < 0.0) THEN
  	      sum_a = sum_a + EXP(2.0*phi(i,j,k))
  	      sum_TrK = sum_TrK + TrK(i,j,k)
- 	      n = n + 1
+ 	      cnt_TrK = cnt_TrK + 1.0
  	      END IF
  	      
  	    END DO
  	   END DO
  	  END DO 
+      call CCTK_ReductionHandle(handle, "sum")
+      gsum = 0.0
+      call CCTK_ReduceLocScalar(ierr, cctkGH, -1, handle, sum_a, gsum, CCTK_VARIABLE_REAL)
+      sum_a = gsum
+      call CCTK_ReduceLocScalar(ierr, cctkGH, -1, handle, sum_TrK, gsum, CCTK_VARIABLE_REAL)
+      sum_TrK = gsum
+      call CCTK_ReduceLocScalar(ierr, cctkGH, -1, handle, cnt_TrK, gsum, CCTK_VARIABLE_REAL)
+      cnt_TrK = gsum
  	       
-      TrK_avg = sum_TrK/n
-      scale = sum_a/n
+      TrK_avg = sum_TrK/cnt_TrK
+      scale = sum_a/cnt_TrK
 
       IF (isnan(TrK_avg)) THEN
       TrK_avg = TrK_avg_p

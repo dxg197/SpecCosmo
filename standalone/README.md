@@ -388,7 +388,7 @@ run (for example by the phase-transition analysis) are saved and restored. To re
 
 ## Notes on the physics code
 
-These came up while testing. Items 3, 5–7, 12 and 14 were fixed in the physics code (each in its own commit,
+These came up while testing. Items 2, 3, 5–7, 12 and 14 were fixed in the physics code (each in its own commit,
 with the validation in the commit message); the others are reported here for the code's authors.
 
 1. **Random perturbations depend on the number of MPI processes.** `spec_init.F90`,
@@ -397,12 +397,13 @@ with the validation in the commit message); the others are reported here for the
    continue one global stream in grid-traversal order, so the initial perturbations change with
    the number of processes. This is also true under Cactus. `RANDOM_SEED(PUT=...)` with a seed
    derived from the global position would make them reproducible.
-2. **Rank-local averages in `analysis3.F90`** (lines ≈80–102): `TrK_avg` and `scale` are
-   averaged over the points of the *local* MPI process only, without an MPI reduction. Each
-   process therefore uses a different "average". With `keep_flat = "yes"` this rescales TrK
-   and changes the evolution, and the Hubble rate, scale factor, GW energy density and the
-   spectra normalized by them depend on the number of processes. An `MPI_Allreduce` of
-   `sum_TrK`, `sum_a` and `n` (or `CCTK_Reduce` with `"average"`) would fix it.
+2. **Rank-local averages in `analysis3.F90` (fixed).** `TrK_avg` and `scale` (hence the scale
+   factor, Hubble rate, age and the `keep_flat` rescaling) were averaged over the points of the
+   local MPI process only, ghost points included, so each process used a different "average"
+   and the results depended on the number of processes. The sums are now over interior points
+   and summed over all processes (`CCTK_ReduceLocScalar`). 32³ Biermann with `keep_flat =
+   "yes"`: 1, 2 and 4 processes give the same scale factor, Hubble rate and Ω to 1e-12 and the
+   same evolved variables to round-off.
 3. **Out-of-bounds read in `analysis3.F90` (fixed).** The cosmic-era tests used `epsilon(i,j,k)`
    after the loops had finished, so the value read was whatever lay past the array. On a 68³ grid
    this crashed the run. They now use the grid average of `epsilon`.
