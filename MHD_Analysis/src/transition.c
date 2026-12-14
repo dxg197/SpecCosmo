@@ -98,7 +98,7 @@ void Add_Velocity(CCTK_ARGUMENTS, CCTK_REAL vv_add, CCTK_REAL aa_norm)
   	CCTK_INT sizex, sizey, sizez,index;
   	CCTK_INT npoints,nghost,freq_max, seed, seed1, seed2;
   	CCTK_REAL xmin, xmax, ymin, ymax, zmin, zmax;
-  	CCTK_REAL lx,ly,lz,wcx,wcy,wcz,vel,phi0[10];
+  	CCTK_REAL lx,ly,lz,lx_seed,ly_seed,lz_seed,wcx,wcy,wcz,vel,phi0[10];
   	CCTK_REAL maxk3,uu4[4],uu3[4],igg[4][4],gg[4][4];
   	CCTK_REAL lapse, shift[4],conf,uu2;
   	CCTK_REAL beta[4],omega,shift2,w0,phase[10];
@@ -127,15 +127,18 @@ void Add_Velocity(CCTK_ARGUMENTS, CCTK_REAL vv_add, CCTK_REAL aa_norm)
 
     //xmin = xmin0 + 0.5*CCTK_DELTA_SPACE(0)*(2*cctk_nghostzones[0]-1);
     //xmax = xmax0 - 0.5*CCTK_DELTA_SPACE(0)*(2*cctk_nghostzones[0]-1);
-    lx = xmax0 - xmin0; 
+    lx_seed = xmax0 - xmin0; /* the seeds keep the original length, so the random realisation is unchanged */
+    lx = (cctk_gsh[0] - 2*cctk_nghostzones[0])*CCTK_DELTA_SPACE(0)/aa_norm; /* comoving periodic length N*dx/a (xmax0 - xmin0 includes the ghost zones) */ 
     
 	//ymin = ymin0 + 0.5*CCTK_DELTA_SPACE(1)*(2*cctk_nghostzones[1]-1);
     //ymax = ymax0 - 0.5*CCTK_DELTA_SPACE(1)*(2*cctk_nghostzones[1]-1);
-    ly = ymax0 - ymin0; 
+    ly_seed = ymax0 - ymin0; /* the seeds keep the original length, so the random realisation is unchanged */
+    ly = (cctk_gsh[1] - 2*cctk_nghostzones[1])*CCTK_DELTA_SPACE(1)/aa_norm; /* comoving periodic length N*dx/a (xmax0 - xmin0 includes the ghost zones) */ 
     
 	//zmin = zmin0 + 0.5*CCTK_DELTA_SPACE(2)*(2*cctk_nghostzones[2]-1);
     //zmax = zmax0 - 0.5*CCTK_DELTA_SPACE(2)*(2*cctk_nghostzones[2]-1);
-    lz = zmax0 - zmin0;  
+    lz_seed = zmax0 - zmin0; /* the seeds keep the original length, so the random realisation is unchanged */
+    lz = (cctk_gsh[2] - 2*cctk_nghostzones[2])*CCTK_DELTA_SPACE(2)/aa_norm; /* comoving periodic length N*dx/a (xmax0 - xmin0 includes the ghost zones) */  
 
     wcx = 2.0*pi/(lx*Meter);
     wcy = 2.0*pi/(ly*Meter);
@@ -216,14 +219,14 @@ void Add_Velocity(CCTK_ARGUMENTS, CCTK_REAL vv_add, CCTK_REAL aa_norm)
 	}
     
    
-    	seed1 = (long long int)((1.0e19)*sroot(x[index]/(lx*aa_norm),1.0/3.0))%1000; 
-    	seed2 = (long long int)((1.0e19)*sroot(y[index]/(ly*aa_norm),1.0/3.0))%1000; 
-    	if (abs(seed1) < 1) { seed1 = (long long int)((1.0e19)*sroot(x[index]/(lx*aa_norm),1.0/5.0))%1000; }
-    	if (abs(seed2) < 1) { seed2 = (long long int)((1.0e19)*sroot(y[index]/(ly*aa_norm),1.0/5.0))%1000; }
-    	if (abs(seed1) < 1) { seed1 = (long long int)((1.0e19)*sroot(x[index]/(lx*aa_norm),1.0/7.0))%1000; }
-    	if (abs(seed2) < 1) { seed2 = (long long int)((1.0e19)*sroot(y[index]/(ly*aa_norm),1.0/7.0))%1000; }
-    	if (abs(seed1) < 1) { seed1 = (long long int)((0.99e19)*sroot(x[index]/(lx*aa_norm),1.0/9.0))%1000; }
-    	if (abs(seed2) < 1) { seed2 = (long long int)((0.99e19)*sroot(y[index]/(ly*aa_norm),1.0/9.0))%1000; }
+    	seed1 = (long long int)((1.0e19)*sroot(x[index]/(lx_seed*aa_norm),1.0/3.0))%1000; 
+    	seed2 = (long long int)((1.0e19)*sroot(y[index]/(ly_seed*aa_norm),1.0/3.0))%1000; 
+    	if (abs(seed1) < 1) { seed1 = (long long int)((1.0e19)*sroot(x[index]/(lx_seed*aa_norm),1.0/5.0))%1000; }
+    	if (abs(seed2) < 1) { seed2 = (long long int)((1.0e19)*sroot(y[index]/(ly_seed*aa_norm),1.0/5.0))%1000; }
+    	if (abs(seed1) < 1) { seed1 = (long long int)((1.0e19)*sroot(x[index]/(lx_seed*aa_norm),1.0/7.0))%1000; }
+    	if (abs(seed2) < 1) { seed2 = (long long int)((1.0e19)*sroot(y[index]/(ly_seed*aa_norm),1.0/7.0))%1000; }
+    	if (abs(seed1) < 1) { seed1 = (long long int)((0.99e19)*sroot(x[index]/(lx_seed*aa_norm),1.0/9.0))%1000; }
+    	if (abs(seed2) < 1) { seed2 = (long long int)((0.99e19)*sroot(y[index]/(ly_seed*aa_norm),1.0/9.0))%1000; }
     	if (abs(seed1) > 499) {seed1 = (int)pow(-1.0,seed1)*seed1;}
     	if (abs(seed2) > 499) {seed2 = (int)pow(-1.0,seed2)*seed2;}
     	srand(seed1);
@@ -234,9 +237,9 @@ void Add_Velocity(CCTK_ARGUMENTS, CCTK_REAL vv_add, CCTK_REAL aa_norm)
    for(n = 1; n <= freq_max; n++) { 
     
     	w0 = n*wcz;
-    	phi0[1] = (w0*(z[index]+lz*(phase[1]-0.5+rand1+rand2)))*Meter*aa_norm + golden*(n-1);
-    	phi0[2] = (w0*(z[index]+lz*(phase[2]-0.5+rand1+rand2)))*Meter*aa_norm + golden*(n-1);
-    	phi0[3] = (w0*(z[index]+lz*(phase[3]-0.5+rand1+rand2)))*Meter*aa_norm + golden*(n-1);
+    	phi0[1] = (w0*(z[index]/aa_norm+lz*(phase[1]-0.5+rand1+rand2)))*Meter + golden*(n-1);
+    	phi0[2] = (w0*(z[index]/aa_norm+lz*(phase[2]-0.5+rand1+rand2)))*Meter + golden*(n-1);
+    	phi0[3] = (w0*(z[index]/aa_norm+lz*(phase[3]-0.5+rand1+rand2)))*Meter + golden*(n-1);
     	
     	if (!random) { 
     		uu4[1] += vel*(pow(w0/HH_geo,velocity_spec))*cos(phi0[1]);
@@ -248,14 +251,14 @@ void Add_Velocity(CCTK_ARGUMENTS, CCTK_REAL vv_add, CCTK_REAL aa_norm)
     
     //printf("aa_norm = %e, x = %e, y = %e, z = %e, seed1 = %d, seed2 = %d, rand1 = %e, rand2 = %e, phase[1] = %e, phi0[1] = %e \n",aa_norm, x[index], y[index], z[index], seed1,seed2,rand1,rand2,phase[1],phi0[1]);
     
-    	seed1 = (long long int)((1.0e19)*sroot(x[index]/(lx*aa_norm),1.0/3.0))%1000; 
-    	seed2 = (long long int)((1.0e19)*sroot(z[index]/(lz*aa_norm),1.0/3.0))%1000; 
-    	if (abs(seed1) < 1) { seed1 = (long long int)((1.0e19)*sroot(x[index]/(lx*aa_norm),1.0/5.0))%1000; }
-    	if (abs(seed2) < 1) { seed2 = (long long int)((1.0e19)*sroot(z[index]/(lz*aa_norm),1.0/5.0))%1000; }
-    	if (abs(seed1) < 1) { seed1 = (long long int)((1.0e19)*sroot(x[index]/(lx*aa_norm),1.0/7.0))%1000; }
-    	if (abs(seed2) < 1) { seed2 = (long long int)((1.0e19)*sroot(z[index]/(lz*aa_norm),1.0/7.0))%1000; }
-    	if (abs(seed1) < 1) { seed1 = (long long int)((0.99e19)*sroot(x[index]/(lx*aa_norm),1.0/9.0))%1000; }
-    	if (abs(seed2) < 1) { seed2 = (long long int)((0.99e19)*sroot(z[index]/(lz*aa_norm),1.0/9.0))%1000; }
+    	seed1 = (long long int)((1.0e19)*sroot(x[index]/(lx_seed*aa_norm),1.0/3.0))%1000; 
+    	seed2 = (long long int)((1.0e19)*sroot(z[index]/(lz_seed*aa_norm),1.0/3.0))%1000; 
+    	if (abs(seed1) < 1) { seed1 = (long long int)((1.0e19)*sroot(x[index]/(lx_seed*aa_norm),1.0/5.0))%1000; }
+    	if (abs(seed2) < 1) { seed2 = (long long int)((1.0e19)*sroot(z[index]/(lz_seed*aa_norm),1.0/5.0))%1000; }
+    	if (abs(seed1) < 1) { seed1 = (long long int)((1.0e19)*sroot(x[index]/(lx_seed*aa_norm),1.0/7.0))%1000; }
+    	if (abs(seed2) < 1) { seed2 = (long long int)((1.0e19)*sroot(z[index]/(lz_seed*aa_norm),1.0/7.0))%1000; }
+    	if (abs(seed1) < 1) { seed1 = (long long int)((0.99e19)*sroot(x[index]/(lx_seed*aa_norm),1.0/9.0))%1000; }
+    	if (abs(seed2) < 1) { seed2 = (long long int)((0.99e19)*sroot(z[index]/(lz_seed*aa_norm),1.0/9.0))%1000; }
     	if (abs(seed1) > 499) {seed1 = (int)pow(-1.0,seed1)*seed1;}
     	if (abs(seed2) > 499) {seed2 = (int)pow(-1.0,seed2)*seed2;}
     	srand(seed1);
@@ -266,9 +269,9 @@ void Add_Velocity(CCTK_ARGUMENTS, CCTK_REAL vv_add, CCTK_REAL aa_norm)
     for(n = 1; n <= freq_max; n++) {  
     
     	w0 = n*wcy;
-    	phi0[4] = (w0*(y[index]+ly*(phase[4]-0.5+rand1+rand2)))*Meter*aa_norm + golden*(n-1);
-    	phi0[5] = (w0*(y[index]+ly*(phase[5]-0.5+rand1+rand2)))*Meter*aa_norm + golden*(n-1);
-    	phi0[6] = (w0*(y[index]+ly*(phase[6]-0.5+rand1+rand2)))*Meter*aa_norm + golden*(n-1);
+    	phi0[4] = (w0*(y[index]/aa_norm+ly*(phase[4]-0.5+rand1+rand2)))*Meter + golden*(n-1);
+    	phi0[5] = (w0*(y[index]/aa_norm+ly*(phase[5]-0.5+rand1+rand2)))*Meter + golden*(n-1);
+    	phi0[6] = (w0*(y[index]/aa_norm+ly*(phase[6]-0.5+rand1+rand2)))*Meter + golden*(n-1);
     	
     	if (!random) {
     		uu4[1] += vel*(pow(w0/HH_geo,velocity_spec))*cos(phi0[4]);
@@ -278,14 +281,14 @@ void Add_Velocity(CCTK_ARGUMENTS, CCTK_REAL vv_add, CCTK_REAL aa_norm)
     
     }
     
-    	seed1 = (long long int)((1.0e19)*sroot(y[index]/(ly*aa_norm),1.0/3.0))%1000; 
-    	seed2 = (long long int)((1.0e19)*sroot(z[index]/(lz*aa_norm),1.0/3.0))%1000; 
-    	if (abs(seed1) < 1) { seed1 = (long long int)((1.0e19)*sroot(y[index]/(ly*aa_norm),1.0/5.0))%1000; }
-    	if (abs(seed2) < 1) { seed2 = (long long int)((1.0e19)*sroot(z[index]/(lz*aa_norm),1.0/5.0))%1000; }
-    	if (abs(seed1) < 1) { seed1 = (long long int)((1.0e19)*sroot(y[index]/(ly*aa_norm),1.0/7.0))%1000; }
-    	if (abs(seed2) < 1) { seed2 = (long long int)((1.0e19)*sroot(z[index]/(lz*aa_norm),1.0/7.0))%1000; }
-    	if (abs(seed1) < 1) { seed1 = (long long int)((0.99e19)*sroot(y[index]/(ly*aa_norm),1.0/9.0))%1000; }
-    	if (abs(seed2) < 1) { seed2 = (long long int)((0.99e19)*sroot(z[index]/(lz*aa_norm),1.0/9.0))%1000; }
+    	seed1 = (long long int)((1.0e19)*sroot(y[index]/(ly_seed*aa_norm),1.0/3.0))%1000; 
+    	seed2 = (long long int)((1.0e19)*sroot(z[index]/(lz_seed*aa_norm),1.0/3.0))%1000; 
+    	if (abs(seed1) < 1) { seed1 = (long long int)((1.0e19)*sroot(y[index]/(ly_seed*aa_norm),1.0/5.0))%1000; }
+    	if (abs(seed2) < 1) { seed2 = (long long int)((1.0e19)*sroot(z[index]/(lz_seed*aa_norm),1.0/5.0))%1000; }
+    	if (abs(seed1) < 1) { seed1 = (long long int)((1.0e19)*sroot(y[index]/(ly_seed*aa_norm),1.0/7.0))%1000; }
+    	if (abs(seed2) < 1) { seed2 = (long long int)((1.0e19)*sroot(z[index]/(lz_seed*aa_norm),1.0/7.0))%1000; }
+    	if (abs(seed1) < 1) { seed1 = (long long int)((0.99e19)*sroot(y[index]/(ly_seed*aa_norm),1.0/9.0))%1000; }
+    	if (abs(seed2) < 1) { seed2 = (long long int)((0.99e19)*sroot(z[index]/(lz_seed*aa_norm),1.0/9.0))%1000; }
     	if (abs(seed1) > 499) {seed1 = (int)pow(-1.0,seed1)*seed1;}
     	if (abs(seed2) > 499) {seed2 = (int)pow(-1.0,seed2)*seed2;}
     	srand(seed1);
@@ -296,9 +299,9 @@ void Add_Velocity(CCTK_ARGUMENTS, CCTK_REAL vv_add, CCTK_REAL aa_norm)
     for(n = 1; n <= freq_max; n++) { 
     
     	w0 = n*wcx;
-    	phi0[7] = (w0*(x[index]+lx*(phase[7]-0.5+rand1+rand2)))*Meter*aa_norm + golden*(n-1);
-    	phi0[8] = (w0*(x[index]+lx*(phase[8]-0.5+rand1+rand2)))*Meter*aa_norm + golden*(n-1);
-    	phi0[9] = (w0*(x[index]+lx*(phase[9]-0.5+rand1+rand2)))*Meter*aa_norm + golden*(n-1);
+    	phi0[7] = (w0*(x[index]/aa_norm+lx*(phase[7]-0.5+rand1+rand2)))*Meter + golden*(n-1);
+    	phi0[8] = (w0*(x[index]/aa_norm+lx*(phase[8]-0.5+rand1+rand2)))*Meter + golden*(n-1);
+    	phi0[9] = (w0*(x[index]/aa_norm+lx*(phase[9]-0.5+rand1+rand2)))*Meter + golden*(n-1);
     	
     	if (!random) {
     		uu4[1] += vel*(pow(w0/HH_geo,velocity_spec))*cos(phi0[7]);
