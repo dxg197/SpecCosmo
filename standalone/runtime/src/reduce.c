@@ -114,10 +114,8 @@ int CCTKi_ReduceVar(const cGH *GH, int h, int vi, int tl, double *result) {
   if (G->gtype == CCTK_GF) {
     int lo[3], hi[3];
     CCTKi_ReductionRange(GH, lo, hi);
-    if (!isint && gpu_reduce(GH, data, lo, hi, &a)) {
-      acc_allreduce(&a);
-    } else
-    for (int k = lo[2]; k < hi[2]; k++)
+    if (isint || !gpu_reduce(GH, data, lo, hi, &a))
+      for (int k = lo[2]; k < hi[2]; k++)
       for (int j = lo[1]; j < hi[1]; j++)
         for (int i = lo[0]; i < hi[0]; i++) {
           size_t idx = (size_t)CCTK_GFINDEX3D(GH, i, j, k);
@@ -146,10 +144,8 @@ int CCTKi_ReduceVarMulti(const cGH *GH, int vi, int nh, const int *handles, doub
   if (G->gtype == CCTK_GF) {
     int lo[3], hi[3];
     CCTKi_ReductionRange(GH, lo, hi);
-    if (!isint && gpu_reduce(GH, data, lo, hi, &a)) {
-      acc_allreduce(&a);
-    } else
-    for (int k = lo[2]; k < hi[2]; k++)
+    if (isint || !gpu_reduce(GH, data, lo, hi, &a))
+      for (int k = lo[2]; k < hi[2]; k++)
       for (int j = lo[1]; j < hi[1]; j++)
         for (int i = lo[0]; i < hi[0]; i++) {
           size_t idx = (size_t)CCTK_GFINDEX3D(GH, i, j, k);

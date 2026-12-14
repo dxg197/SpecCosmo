@@ -967,17 +967,21 @@ static void output_spectra(cGH *GH) {
  * scale factor or the age: listed in out_at, or each time ln(a) or ln(age) passes a multiple of
  * out_dlog. The state is the previous iteration's value, so a run restarted from a checkpoint
  * continues the same sequence. */
+static double hdf5_prev = NAN; /* the previous iteration's value; checkpointed */
 static int hdf5_due(cGH *GH) {
   if (CCTK_Equals(P_HDF5.out_when, "iteration")) return due(GH, P_HDF5.out_every);
   int use_age = CCTK_Equals(P_HDF5.out_when, "age"), use_time = CCTK_Equals(P_HDF5.out_when, "time");
   double a, age;
   cosmic_clock(GH, &a, &age);
   double x = use_time ? GH->cctk_time : use_age ? age : a;
+  /* MHD_Analysis's scalars can differ between processes (README note 2): all follow process 0,
+   * since the HDF5 output is collective */
+  MPI_Bcast(&x, 1, MPI_DOUBLE, 0, MPI_COMM_WORLD);
   if (use_time && !(x > 0)) CCTKi_Fatal("IOHDF5::out_when = \"time\" needs a positive time (cctk_time is %g)", x);
   if (!(isfinite(x) && x > 0))
     CCTKi_Fatal("IOHDF5::out_when = \"%s\" needs a positive %s from MHD_Analysis (mhd_analysis::%s is %g)",
                 P_HDF5.out_when, use_age ? "age" : "scale factor", use_age ? "univ_age" : "scale_output", x);
-  static double prev = NAN;
+  double prev = hdf5_prev;
   int write = 0;
   if (P_HDF5.out_at && *P_HDF5.out_at) {
     const char *p = P_HDF5.out_at;
@@ -989,7 +993,7 @@ static int hdf5_due(cGH *GH) {
     if (isfinite(prev) && floor(log(x) / P_HDF5.out_dlog) != floor(log(prev) / P_HDF5.out_dlog)) write = 1;
   }
   if (!isfinite(prev) && GH->cctk_iteration == 0) write = 1; /* the initial data */
-  prev = x;
+  hdf5_prev = x;
   return write;
 }
 
@@ -1096,6 +1100,7 @@ int CCTKi_Checkpoint(cGH *GH, const char *reason) {
     h5_attr_int(g, "gsh", 3, GH->cctk_gsh);
     h5_attr_int(g, "nghostzones", 3, GH->cctk_nghostzones);
     h5_attr_int(g, "nprocs", 1, &nprocs);
+    if (isfinite(hdf5_prev)) h5_attr_double(g, "hdf5_out_prev", 1, &hdf5_prev);
     /* parameters steered at runtime (e.g. by MHD_Analysis phase transitions) */
     hid_t ps = H5Gcreate2(g, "steered_parameters", H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
     for (const cctki_param_desc *p = CCTKi_param_table; p->name; p++) {
@@ -1203,8 +1208,12 @@ int CCTKi_RecoverIfRequested(cGH *GH) {
     h5_read_attr_double(g, "delta_time", &meta_d[1]);
     h5_read_attr_double(g, "delta_space", &meta_d[2]);
     h5_read_attr_double(g, "origin_space", &meta_d[5]);
+    double pv = NAN;
+    if (H5Aexists(g, "hdf5_out_prev") > 0) h5_read_attr_double(g, "hdf5_out_prev", &pv);
+    hdf5_prev = pv;
     H5Gclose(g);
   }
+  MPI_Bcast(&hdf5_prev, 1, MPI_DOUBLE, 0, MPI_COMM_WORLD);
   MPI_Bcast(meta_i, 4, MPI_INT, 0, MPI_COMM_WORLD);
   MPI_Bcast(meta_d, 8, MPI_DOUBLE, 0, MPI_COMM_WORLD);
   for (int d = 0; d < 3; d++)
