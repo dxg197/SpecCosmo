@@ -36,7 +36,7 @@ subroutine analysis3(CCTK_ARGUMENTS)
     CCTK_REAL rho_od, b_x_od, b_y_od, b_z_od, temp_of, rho_otd, rho_c, rho_ratio, rho_of
     CCTK_REAL temp_od, pp_od, KijKij, vv_x_od, vv_y_od, vv_z_od, rho_otf
     CCTK_REAL gxx_d, gyy_d, gzz_d, gxy_d, gxz_d, gyz_d, h(3,3), rho_dark_od, rho_dark_of
-    CCTK_REAL scale, results, igg3(3,3), kk3(3,3), HH_temp, Kijhij, scale_ratio, hijhij
+    CCTK_REAL scale, results, igg3(3,3), kk3(3,3), HH_temp, HHc, Kijhij, scale_ratio, hijhij
     CCTK_REAL rho_avg, rhod_avg, pp_avg, b_x_avg, b_y_avg, b_z_avg, temp_avg, sum_lapse
     CCTK_REAL rho_avg2, rhod_avg2, rho_out_total_avg2, temp_avg2, sum_a, avg_density
     CCTK_REAL rho_avg3, rhod_avg3, rho_out_total_avg3, temp_avg3, sum_TrK, delta, delta_dot
@@ -566,17 +566,24 @@ subroutine analysis3(CCTK_ARGUMENTS)
           		DO o = 1,3
           			DO p = 1,3
           				KijKij = KijKij + igg3(m,o)*igg3(n,p)*kk3(m,n)*kk3(o,p)
-          				Kijhij = Kijhij + h(m,n)*igg3(m,o)*igg3(n,p)*kk3(o,p)
-          				hijhij = hijhij + h(m,n)*igg3(m,o)*igg3(n,p)*h(o,p)
           			END DO
           		END DO
           	END DO
           END DO
           
+          ! Normalised GW energy density, Garrison & Ramirez 2017 (CQG 34 145008) eq. (39):
+          !   Omega_N = [2 a^2 KijKij + 4 a Hc K + 6 Hc^2 - (a K + 3 Hc)^2] / (6 Hc^2)
+          ! with a = lapse (alp_avg) and Hc = alpha*H the Hubble rate in coordinate time (the
+          ! paper used alpha = 1, where Hc = H). The paper's 1/a^4 comes from contracting K_ij with
+          ! delta^ij; KijKij here is contracted with the physical inverse metric, so it is absent.
+          ! Sign: eqs. (36)-(38) give the bracket with a plus sign (it vanishes on the FRW
+          ! background, K_ij = -H gamma_ij, and is positive for tensor perturbations); the minus
+          ! in the printed eq. (39) is taken to be a typo.
           IF (HH_temp > 0.0) THEN
-          	gw_energy_density(i,j,k) = (alp_avg/(3.0*HH_temp**2.0))*(alp_avg*KijKij - &
-          	                            HH_temp*Kijhij*(aa_out_avg**2 + 1.0/aa_out_avg**2) - &
-          	                            hijhij*HH_temp**2/alp_avg)
+          	HHc = alp_avg*HH_temp
+          	gw_energy_density(i,j,k) = (2.0*alp_avg**2*KijKij + 4.0*alp_avg*HHc*TrK(i,j,k) + &
+          	                            6.0*HHc**2 - (alp_avg*TrK(i,j,k) + 3.0*HHc)**2) / &
+          	                           (6.0*HHc**2)
           END IF
           
           IF ((rho_c > 0.0).AND.(TrK(i,j,k) < 0.0)) THEN 
