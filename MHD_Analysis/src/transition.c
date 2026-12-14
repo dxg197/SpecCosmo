@@ -9,6 +9,11 @@
 #include <stdlib.h> 
 #include <time.h>
 
+/* sign-preserving root: pow() of a negative coordinate was NaN, and converting NaN to an integer
+   seed is undefined (0 on arm64, INT64_MIN on x86), so all points with x < 0 (or y < 0) got the
+   same, platform-dependent phases. Unchanged for positive arguments. */
+static double sroot(double v, double p) { return copysign(pow(fabs(v), p), v); }
+
 #define pi 3.141592653589793238462643383279502884197169399375105820974944592307816406286208998628034825342117068
 #define Speed_Light 2.99792458e8 
 #define Meter 3.33564095198e-9
@@ -211,20 +216,20 @@ void Add_Velocity(CCTK_ARGUMENTS, CCTK_REAL vv_add, CCTK_REAL aa_norm)
 	}
     
    
-    	seed1 = (long long int)((1.0e19)*pow(x[index]/(lx*aa_norm),1.0/3.0))%1000; 
-    	seed2 = (long long int)((1.0e19)*pow(y[index]/(ly*aa_norm),1.0/3.0))%1000; 
-    	if (abs(seed1) < 1) { seed1 = (long long int)((1.0e19)*pow(x[index]/(lx*aa_norm),1.0/5.0))%1000; }
-    	if (abs(seed2) < 1) { seed2 = (long long int)((1.0e19)*pow(y[index]/(ly*aa_norm),1.0/5.0))%1000; }
-    	if (abs(seed1) < 1) { seed1 = (long long int)((1.0e19)*pow(x[index]/(lx*aa_norm),1.0/7.0))%1000; }
-    	if (abs(seed2) < 1) { seed2 = (long long int)((1.0e19)*pow(y[index]/(ly*aa_norm),1.0/7.0))%1000; }
-    	if (abs(seed1) < 1) { seed1 = (long long int)((0.99e19)*pow(x[index]/(lx*aa_norm),1.0/9.0))%1000; }
-    	if (abs(seed2) < 1) { seed2 = (long long int)((0.99e19)*pow(y[index]/(ly*aa_norm),1.0/9.0))%1000; }
+    	seed1 = (long long int)((1.0e19)*sroot(x[index]/(lx*aa_norm),1.0/3.0))%1000; 
+    	seed2 = (long long int)((1.0e19)*sroot(y[index]/(ly*aa_norm),1.0/3.0))%1000; 
+    	if (abs(seed1) < 1) { seed1 = (long long int)((1.0e19)*sroot(x[index]/(lx*aa_norm),1.0/5.0))%1000; }
+    	if (abs(seed2) < 1) { seed2 = (long long int)((1.0e19)*sroot(y[index]/(ly*aa_norm),1.0/5.0))%1000; }
+    	if (abs(seed1) < 1) { seed1 = (long long int)((1.0e19)*sroot(x[index]/(lx*aa_norm),1.0/7.0))%1000; }
+    	if (abs(seed2) < 1) { seed2 = (long long int)((1.0e19)*sroot(y[index]/(ly*aa_norm),1.0/7.0))%1000; }
+    	if (abs(seed1) < 1) { seed1 = (long long int)((0.99e19)*sroot(x[index]/(lx*aa_norm),1.0/9.0))%1000; }
+    	if (abs(seed2) < 1) { seed2 = (long long int)((0.99e19)*sroot(y[index]/(ly*aa_norm),1.0/9.0))%1000; }
     	if (abs(seed1) > 499) {seed1 = (int)pow(-1.0,seed1)*seed1;}
     	if (abs(seed2) > 499) {seed2 = (int)pow(-1.0,seed2)*seed2;}
     	srand(seed1);
-    	rand1 = (rand() % 10000000000)/10000000000.0 - 0.5;
+    	rand1 = (rand()/(RAND_MAX + 1.0)) - 0.5;
     	srand(seed2);
-    	rand2 = (rand() % 10000000000)/10000000000.0 - 0.5;
+    	rand2 = (rand()/(RAND_MAX + 1.0)) - 0.5;
     
    for(n = 1; n <= freq_max; n++) { 
     
@@ -243,20 +248,20 @@ void Add_Velocity(CCTK_ARGUMENTS, CCTK_REAL vv_add, CCTK_REAL aa_norm)
     
     //printf("aa_norm = %e, x = %e, y = %e, z = %e, seed1 = %d, seed2 = %d, rand1 = %e, rand2 = %e, phase[1] = %e, phi0[1] = %e \n",aa_norm, x[index], y[index], z[index], seed1,seed2,rand1,rand2,phase[1],phi0[1]);
     
-    	seed1 = (long long int)((1.0e19)*pow(x[index]/(lx*aa_norm),1.0/3.0))%1000; 
-    	seed2 = (long long int)((1.0e19)*pow(z[index]/(lz*aa_norm),1.0/3.0))%1000; 
-    	if (abs(seed1) < 1) { seed1 = (long long int)((1.0e19)*pow(x[index]/(lx*aa_norm),1.0/5.0))%1000; }
-    	if (abs(seed2) < 1) { seed2 = (long long int)((1.0e19)*pow(z[index]/(lz*aa_norm),1.0/5.0))%1000; }
-    	if (abs(seed1) < 1) { seed1 = (long long int)((1.0e19)*pow(x[index]/(lx*aa_norm),1.0/7.0))%1000; }
-    	if (abs(seed2) < 1) { seed2 = (long long int)((1.0e19)*pow(z[index]/(lz*aa_norm),1.0/7.0))%1000; }
-    	if (abs(seed1) < 1) { seed1 = (long long int)((0.99e19)*pow(x[index]/(lx*aa_norm),1.0/9.0))%1000; }
-    	if (abs(seed2) < 1) { seed2 = (long long int)((0.99e19)*pow(z[index]/(lz*aa_norm),1.0/9.0))%1000; }
+    	seed1 = (long long int)((1.0e19)*sroot(x[index]/(lx*aa_norm),1.0/3.0))%1000; 
+    	seed2 = (long long int)((1.0e19)*sroot(z[index]/(lz*aa_norm),1.0/3.0))%1000; 
+    	if (abs(seed1) < 1) { seed1 = (long long int)((1.0e19)*sroot(x[index]/(lx*aa_norm),1.0/5.0))%1000; }
+    	if (abs(seed2) < 1) { seed2 = (long long int)((1.0e19)*sroot(z[index]/(lz*aa_norm),1.0/5.0))%1000; }
+    	if (abs(seed1) < 1) { seed1 = (long long int)((1.0e19)*sroot(x[index]/(lx*aa_norm),1.0/7.0))%1000; }
+    	if (abs(seed2) < 1) { seed2 = (long long int)((1.0e19)*sroot(z[index]/(lz*aa_norm),1.0/7.0))%1000; }
+    	if (abs(seed1) < 1) { seed1 = (long long int)((0.99e19)*sroot(x[index]/(lx*aa_norm),1.0/9.0))%1000; }
+    	if (abs(seed2) < 1) { seed2 = (long long int)((0.99e19)*sroot(z[index]/(lz*aa_norm),1.0/9.0))%1000; }
     	if (abs(seed1) > 499) {seed1 = (int)pow(-1.0,seed1)*seed1;}
     	if (abs(seed2) > 499) {seed2 = (int)pow(-1.0,seed2)*seed2;}
     	srand(seed1);
-    	rand1 = (rand() % 10000000000)/10000000000.0 - 0.5;
+    	rand1 = (rand()/(RAND_MAX + 1.0)) - 0.5;
     	srand(seed2);
-    	rand2 = (rand() % 10000000000)/10000000000.0 - 0.5;
+    	rand2 = (rand()/(RAND_MAX + 1.0)) - 0.5;
     	
     for(n = 1; n <= freq_max; n++) {  
     
@@ -273,20 +278,20 @@ void Add_Velocity(CCTK_ARGUMENTS, CCTK_REAL vv_add, CCTK_REAL aa_norm)
     
     }
     
-    	seed1 = (long long int)((1.0e19)*pow(y[index]/(ly*aa_norm),1.0/3.0))%1000; 
-    	seed2 = (long long int)((1.0e19)*pow(z[index]/(lz*aa_norm),1.0/3.0))%1000; 
-    	if (abs(seed1) < 1) { seed1 = (long long int)((1.0e19)*pow(y[index]/(ly*aa_norm),1.0/5.0))%1000; }
-    	if (abs(seed2) < 1) { seed2 = (long long int)((1.0e19)*pow(z[index]/(lz*aa_norm),1.0/5.0))%1000; }
-    	if (abs(seed1) < 1) { seed1 = (long long int)((1.0e19)*pow(y[index]/(ly*aa_norm),1.0/7.0))%1000; }
-    	if (abs(seed2) < 1) { seed2 = (long long int)((1.0e19)*pow(z[index]/(lz*aa_norm),1.0/7.0))%1000; }
-    	if (abs(seed1) < 1) { seed1 = (long long int)((0.99e19)*pow(y[index]/(ly*aa_norm),1.0/9.0))%1000; }
-    	if (abs(seed2) < 1) { seed2 = (long long int)((0.99e19)*pow(z[index]/(lz*aa_norm),1.0/9.0))%1000; }
+    	seed1 = (long long int)((1.0e19)*sroot(y[index]/(ly*aa_norm),1.0/3.0))%1000; 
+    	seed2 = (long long int)((1.0e19)*sroot(z[index]/(lz*aa_norm),1.0/3.0))%1000; 
+    	if (abs(seed1) < 1) { seed1 = (long long int)((1.0e19)*sroot(y[index]/(ly*aa_norm),1.0/5.0))%1000; }
+    	if (abs(seed2) < 1) { seed2 = (long long int)((1.0e19)*sroot(z[index]/(lz*aa_norm),1.0/5.0))%1000; }
+    	if (abs(seed1) < 1) { seed1 = (long long int)((1.0e19)*sroot(y[index]/(ly*aa_norm),1.0/7.0))%1000; }
+    	if (abs(seed2) < 1) { seed2 = (long long int)((1.0e19)*sroot(z[index]/(lz*aa_norm),1.0/7.0))%1000; }
+    	if (abs(seed1) < 1) { seed1 = (long long int)((0.99e19)*sroot(y[index]/(ly*aa_norm),1.0/9.0))%1000; }
+    	if (abs(seed2) < 1) { seed2 = (long long int)((0.99e19)*sroot(z[index]/(lz*aa_norm),1.0/9.0))%1000; }
     	if (abs(seed1) > 499) {seed1 = (int)pow(-1.0,seed1)*seed1;}
     	if (abs(seed2) > 499) {seed2 = (int)pow(-1.0,seed2)*seed2;}
     	srand(seed1);
-    	rand1 = (rand() % 10000000000)/10000000000.0 - 0.5;
+    	rand1 = (rand()/(RAND_MAX + 1.0)) - 0.5;
     	srand(seed2);
-    	rand2 = (rand() % 10000000000)/10000000000.0 - 0.5;
+    	rand2 = (rand()/(RAND_MAX + 1.0)) - 0.5;
     	
     for(n = 1; n <= freq_max; n++) { 
     
