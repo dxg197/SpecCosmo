@@ -388,7 +388,7 @@ run (for example by the phase-transition analysis) are saved and restored. To re
 
 ## Notes on the physics code
 
-These came up while testing. Items 2, 3, 5–7, 12 and 14 were fixed in the physics code (each in its own commit,
+These came up while testing. Items 2, 3, 5–7, 12, 14 and 15 were fixed in the physics code (each in its own commit,
 with the validation in the commit message); the others are reported here for the code's authors.
 
 1. **Random perturbations depend on the number of MPI processes.** `spec_init.F90`,
@@ -470,6 +470,25 @@ with the validation in the commit message); the others are reported here for the
     `itemp` = 2.85e15 K. With the fix (32³ Biermann, 30 iterations): H·age = 0.5000 at
     every iteration, H ∝ a⁻² (0.04%), T starts at `itemp` and falls as 1/a (0.1%).
     `turb_mhd.F90` uses the same expression but does not set `EErad`; not changed.
+
+15. **Bug sweep, December 2026 (fixed, one commit each, tested at 32³).**
+    - SpecGRMHD: reconstruction set g_tz = g_tt (z momentum flux singled out); the primitive
+      solver's fallback wrote past an array; the Biermann charge used one point's ε for the
+      whole grid (undefined on the GPU); the shift driver's B^y, B^z used Γ^x; reconstructed
+      induction fluxes used the undensitized field; F_SS_xy used T^ty; a Newton-Jacobian
+      factor ½; the initial Ricci tensor repeated a term.
+    - MHD_Analysis: the evolution read the background scalars from the analysis before last
+      (zeros in the first step); `analysis3` averages were per process (note 2); the EW/QCD
+      velocity seeds were undefined for x < 0 and the draws covered [−0.5, −0.29];
+      uninitialized spectrum buffers with `calc_spec = "no"`; `strain_avg` normalisation;
+      the `analysis1` volume included the ghost zones.
+    - MHD_INIT: the perturbation seeding did not seed (white noise, decomposition-dependent);
+      initial wavelengths used the box length including ghost zones; the sign of Λ.
+    - MoL: step-size control ignored errors ≥ 100% and NaNs, read past the stage arrays, and
+      ignored a dt outside [min, max].
+    Result (32³ Biermann, 40 iterations): Ω = 8πGρ/(3H²) stays within 0.3% of 1 (it was off by
+    0.5% from the first step), H ∝ a⁻² to 1.5e-4, T ∝ 1/a to 0.07%, and 1, 2 and 4 processes give
+    the same scale factor and initial data.
 
 ## Repository layout
 
