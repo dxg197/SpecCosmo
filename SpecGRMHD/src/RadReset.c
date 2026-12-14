@@ -26,10 +26,15 @@ void SpecGRMHD_RadiationReset(CCTK_ARGUMENTS)
   const CCTK_REAL E0 = irad * Density * pow(aa_avg, -4.0);
   const int n = cctk_lsh[0] * cctk_lsh[1] * cctk_lsh[2];
   int reset = 0;
-  for (int i = 0; i < n; i++)
-    if (!(EErad[i] >= 0.99 * E0 && EErad[i] <= 1.01 * E0)) { EErad[i] = E0; reset++; }
+  /* MoL starts the step by copying the previous time level into the current one, so both are set */
+  for (int tl = 0; tl < 2; tl++) {
+    CCTK_REAL *E = (CCTK_REAL *)CCTK_VarDataPtr(cctkGH, tl, "SpecGRMHD::EErad");
+    if (!E) continue;
+    for (int i = 0; i < n; i++)
+      if (!(E[i] >= 0.99 * E0 && E[i] <= 1.01 * E0)) { E[i] = E0; if (tl == 1) reset++; }
+  }
   if (reset)
-    CCTK_VWarn(2, __LINE__, __FILE__, CCTK_THORNSTRING,
+    CCTK_VWarn(1, __LINE__, __FILE__, CCTK_THORNSTRING,
                "radiation energy outside 1%% of irad*a^-4 at %d points: reset (iteration %d)",
                reset, cctk_iteration);
 }

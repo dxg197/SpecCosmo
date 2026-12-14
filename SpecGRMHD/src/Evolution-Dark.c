@@ -53,7 +53,7 @@ void Dark_RHS(CCTK_ARGUMENTS)
   CCTK_INT i,j,k,m,n,p,four,handle;
   CCTK_INT istart,jstart,kstart,iend,jend,kend;
   CCTK_INT sizex, sizey, sizez, index, ierr;
-  CCTK_REAL ss,rho_star_dark_dot,tau_dark_dot,shift2,aa_avg,aa_ratio, EERad0;
+  CCTK_REAL ss,rho_star_dark_dot,tau_dark_dot,shift2,aa_avg,aa_ratio, EERad0, alpK_stage;
   CCTK_REAL SD_x_dot,SD_y_dot,SD_z_dot,conf,sqrtdtg,Kavg,lapse_avg,Rad_avg;
   
 /* Declare Arrays */
@@ -231,6 +231,13 @@ SC_LOOP3_END
 	ierr = CCTK_Reduce(cctkGH, -1, handle, 1, CCTK_VARIABLE_REAL, (void *)&aa_avg, 1, CCTK_VarIndex("MHD_Analysis::aa_out_avg"));
 	ierr = CCTK_Reduce(cctkGH, -1, handle, 1, CCTK_VARIABLE_REAL, (void *)&aa_ratio, 1, CCTK_VarIndex("MHD_Analysis::aa_ratio_avg"));
 	
+	/* averages of the lapse and K of the current RK stage, for the radiation */
+	{
+	  CCTK_REAL alp_stage = 0.0, K_stage = 0.0;
+	  ierr = CCTK_Reduce(cctkGH, -1, handle, 1, CCTK_VARIABLE_REAL, (void *)&alp_stage, 1, CCTK_VarIndex("SpecGRMHD::alpha"));
+	  ierr = CCTK_Reduce(cctkGH, -1, handle, 1, CCTK_VARIABLE_REAL, (void *)&K_stage, 1, CCTK_VarIndex("SpecGRMHD::TrK"));
+	  alpK_stage = alp_stage*K_stage;
+	}
 	if (aa_ratio == 0.0) {aa_ratio = 1.0;}
 	if (aa_avg == 0.0) {aa_avg = 1.0;}
 	if (lapse_avg == 0.0) {lapse_avg = 1.0;}
@@ -457,11 +464,13 @@ SC_LOOP3_END
         /* the 1% reset to irad*a^-4 is in RadReset.c (once per step, PRESTEP) */
         
         if (EErad[index] > 1.0e-80) {
-        	/* dE/dt = (4/3) alpha K E with the lapse and K of the current RK stage. It used the grid
-        	   averages from MHD_Analysis (aa_avg*aa_ratio^-1.5 for the lapse, Kavg), computed once
-        	   per step and frozen across the stages: first order in time, so E fell slower than a^-4
-        	   (+0.24% after 40 steps at 32^3) and the density drifted above critical. */
-        	EErad_dt[index] = (4.0/3.0)*alpha[index]*TrK[index]*EErad[index];
+        	/* dE/dt = (4/3) <alpha> <K> E: the radiation is a homogeneous background, so grid
+        	   averages, but those of the current RK stage. It used the averages from MHD_Analysis
+        	   (aa_avg*aa_ratio^-1.5 for the lapse, Kavg), computed once per step and frozen across
+        	   the stages: first order in time, so E fell slower than a^-4 (+0.24% after 40 steps at
+        	   32^3) and the density drifted above critical. (The local alpha*K is not usable: once
+        	   the perturbations grow, E becomes wildly inhomogeneous.) */
+        	EErad_dt[index] = (4.0/3.0)*alpK_stage*EErad[index];
         }
         
         if ((EErad[index] <= 1.0e-80) || (Kavg > 0.0)) {
