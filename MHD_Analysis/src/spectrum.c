@@ -68,17 +68,18 @@ void Spectrum(CCTK_ARGUMENTS)
     hcrossy = (CCTK_REAL **)malloc(sizeof(CCTK_REAL *)*four);
     hcrossz = (CCTK_REAL **)malloc(sizeof(CCTK_REAL *)*four);
                   
+    /* zeroed: with calc_spec = "no" the spectra below are read without being computed */
     for(m=0; m < 4; m++) {
-       vsquare[m] = (CCTK_REAL *)malloc(sizeof(CCTK_REAL)*sizex*sizey*sizez);
-       density[m] = (CCTK_REAL *)malloc(sizeof(CCTK_REAL)*sizex*sizey*sizez);
-       temperature[m] = (CCTK_REAL *)malloc(sizeof(CCTK_REAL)*sizex*sizey*sizez);
-       gwspec[m] = (CCTK_REAL *)malloc(sizeof(CCTK_REAL)*sizex*sizey*sizez);
-       hplusx[m] = (CCTK_REAL *)malloc(sizeof(CCTK_REAL)*sizex*sizey*sizez);
-       hplusy[m] = (CCTK_REAL *)malloc(sizeof(CCTK_REAL)*sizex*sizey*sizez);
-       hplusz[m] = (CCTK_REAL *)malloc(sizeof(CCTK_REAL)*sizex*sizey*sizez);
-       hcrossx[m] = (CCTK_REAL *)malloc(sizeof(CCTK_REAL)*sizex*sizey*sizez);
-       hcrossy[m] = (CCTK_REAL *)malloc(sizeof(CCTK_REAL)*sizex*sizey*sizez);
-       hcrossz[m] = (CCTK_REAL *)malloc(sizeof(CCTK_REAL)*sizex*sizey*sizez);
+       vsquare[m] = (CCTK_REAL *)calloc((size_t)sizex*sizey*sizez, sizeof(CCTK_REAL));
+       density[m] = (CCTK_REAL *)calloc((size_t)sizex*sizey*sizez, sizeof(CCTK_REAL));
+       temperature[m] = (CCTK_REAL *)calloc((size_t)sizex*sizey*sizez, sizeof(CCTK_REAL));
+       gwspec[m] = (CCTK_REAL *)calloc((size_t)sizex*sizey*sizez, sizeof(CCTK_REAL));
+       hplusx[m] = (CCTK_REAL *)calloc((size_t)sizex*sizey*sizez, sizeof(CCTK_REAL));
+       hplusy[m] = (CCTK_REAL *)calloc((size_t)sizex*sizey*sizez, sizeof(CCTK_REAL));
+       hplusz[m] = (CCTK_REAL *)calloc((size_t)sizex*sizey*sizez, sizeof(CCTK_REAL));
+       hcrossx[m] = (CCTK_REAL *)calloc((size_t)sizex*sizey*sizez, sizeof(CCTK_REAL));
+       hcrossy[m] = (CCTK_REAL *)calloc((size_t)sizex*sizey*sizez, sizeof(CCTK_REAL));
+       hcrossz[m] = (CCTK_REAL *)calloc((size_t)sizex*sizey*sizez, sizeof(CCTK_REAL));
     }
     
 handle1 = CCTK_ReductionHandle("average");
