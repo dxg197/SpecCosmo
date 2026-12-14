@@ -366,16 +366,19 @@ around the time of the QCD Phase Transition relative to the electron charge per 
 7.236e21 is the ratio of the electron's charge per unit mass to the Plank charge per
 unit mass. 1 + epsilon corrects for relativistic changes to mass density */
 
+/* epsilon is divided out per point inside the loop (it was read here, outside any loop, at a
+   leftover index: one point's value everywhere on the CPU, an undefined index on the GPU) */
+geomCharge = 0.0;
 if ((CCTK_Equals(Biermann_mode,"EW")) || (CCTK_Equals(Biermann_mode,"none"))) {
-	geomCharge = (0.05122124) * charge * (7.236e21/(1.0 + epsilon[index]));
+	geomCharge = (0.05122124) * charge * 7.236e21; /* / (1 + epsilon), per point below */
 }
 
 if (CCTK_Equals(Biermann_mode,"QCD")) {
-	geomCharge = (0.08847884) * charge * (7.236e21/(1.0 + epsilon[index]));
+	geomCharge = (0.08847884) * charge * 7.236e21; /* / (1 + epsilon), per point below */
 }
 
 if (CCTK_Equals(Biermann_mode,"Nuc")) {
-	geomCharge = (0.79209766) * charge * (7.236e21/(1.0 + epsilon[index]));
+	geomCharge = (0.79209766) * charge * 7.236e21; /* / (1 + epsilon), per point below */
 }
 
  SC_LOOP3(k, kstart, kend, j, jstart, jend, i, istart, iend)
@@ -581,7 +584,7 @@ if (CCTK_Equals(Biermann_mode,"Nuc")) {
         RelativisticScale = 0.0; 
         
         if ((rho[index] > 1.0e-30) && (geomCharge != 0.0)) { 
-        	RelativisticScale = 1.0 / (geomCharge * rho[index] * rho[index]);
+        	RelativisticScale = (1.0 + epsilon[index]) / (geomCharge * rho[index] * rho[index]);
         }
         
         gTcrossgNx = (gradPress[2][index] * gradRho[3][index] - gradPress[3][index] * gradRho[2][index]);
