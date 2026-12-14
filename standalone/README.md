@@ -274,8 +274,8 @@ values are physical a.
 
 Every HDF5 dataset carries `time`, `scale_factor` and `age` attributes, every spectrum block and
 `spectra.h5` dataset too, and `cosmology.asc` lists iteration, time, scale factor, age, `aa_out_avg`, the Hubble
-parameter (`HH_out_avg`) and the gravitational-wave strain (`strain_avg`) at every
-iteration, so any output can be mapped to a or age. `IOHDF5::xdmf_time` puts the time, scale
+parameter (`HH_out_avg`), the gravitational-wave strain (`strain_avg`) and the density parameter
+Ω = 8πGρ/(3H²) (1 at the critical density, from `rho_out_total_avg`) at every iteration, so any output can be mapped to a or age. `IOHDF5::xdmf_time` puts the time, scale
 factor or age on ParaView/VisIt's time axis.
 
 Tested in the Biermann setup at 32³ (`frw_linear`): with `out_when = "scale_factor"` and

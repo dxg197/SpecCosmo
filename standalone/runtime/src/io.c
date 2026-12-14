@@ -1001,6 +1001,10 @@ static void output_cosmology(const cGH *GH) {
   if (rank != 0 || (!isfinite(a) && !isfinite(age))) return;
   double a_code = analysis_scalar(GH, "mhd_analysis::aa_out_avg"), H = analysis_scalar(GH, "mhd_analysis::HH_out_avg");
   double strain = analysis_scalar(GH, "mhd_analysis::strain_avg");
+  /* density parameter Omega = 8 pi G rho / (3 H^2): rho_out_total_avg in kg/m^3, HH_out_avg in
+   * km/s/Mpc (MHD_Analysis: HH_out_avg = 3.085678e19 * H[1/s]); 1 on the Friedmann solution */
+  double rho = analysis_scalar(GH, "mhd_analysis::rho_out_total_avg"), Hs = H / 3.085678e19;
+  double omega = Hs != 0 ? 8.0 * M_PI * 6.6742867e-11 * rho / (3.0 * Hs * Hs) : NAN;
   char fn[PATH_MAX + 32];
   snprintf(fn, sizeof fn, "%s/cosmology.asc", out_dir);
   int isnew;
@@ -1009,10 +1013,12 @@ static void output_cosmology(const cGH *GH) {
   if (isnew)
     fprintf(f, "# SpecCosmo: MHD_Analysis at every iteration: scale factor (scale_output, a = 1 today), age of the "
                "universe in s (univ_age), scale factor in code units (aa_out_avg), Hubble parameter (HH_out_avg), "
-               "gravitational-wave strain (strain_avg)\n%s"
-               "# 1:iteration 2:time 3:scale_factor 4:age 5:aa_out_avg 6:hubble 7:strain\n",
+               "gravitational-wave strain (strain_avg), density parameter 8 pi G rho_out_total_avg / (3 H^2) (1 at the "
+               "critical density)\n%s"
+               "# 1:iteration 2:time 3:scale_factor 4:age 5:aa_out_avg 6:hubble 7:strain 8:omega\n",
             created_line);
-  fprintf(f, "%d %.17g %.17g %.17g %.17g %.17g %.17g\n", GH->cctk_iteration, GH->cctk_time, a, age, a_code, H, strain);
+  fprintf(f, "%d %.17g %.17g %.17g %.17g %.17g %.17g %.17g\n", GH->cctk_iteration, GH->cctk_time, a, age, a_code, H,
+          strain, omega);
   fclose(f);
 }
 
