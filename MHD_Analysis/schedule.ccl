@@ -78,7 +78,8 @@ schedule Expansion at ANALYSIS after analysis4
 
 if (calc_transition) {
 
-schedule Transition IN GRMHD_RHS before bssn_RHS 
+# before calcadm and MHD_Tmunu: it reads the metric and primitives from MoL_PostStep of the previous stage, and the conserved variables it writes are then inverted by MHD_Tmunu
+schedule Transition IN GRMHD_RHS before (bssn_RHS calcadm MHD_Tmunu Tmunu)
 {
   LANG: C
   READS: MHD_Analysis::output(Everywhere)
