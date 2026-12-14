@@ -2187,7 +2187,7 @@ SC_LOOP3_END
   gg[0][0] = gtt[index];
   gg[0][1] = gtx[index];
   gg[0][2] = gty[index];
-  gg[0][3] = gtt[index];
+  gg[0][3] = gtz[index]; /* was gtt[index] */
   gg[1][0] = gg[0][1];
   gg[2][0] = gg[0][2];
   gg[3][0] = gg[0][3];
