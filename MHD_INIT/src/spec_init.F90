@@ -170,13 +170,8 @@ contains
     do n = 1, freq_max
     
     	w0 = n*wcz
-    	seed1 = INT(xx(1))
-    	seed2 = INT(xx(2))
-        call RANDOM_SEED(seed1)
-        call RANDOM_NUMBER(rand1)
-        call RANDOM_SEED(seed2)
-        call RANDOM_NUMBER(rand2)
-        
+        rand1 = coord_rand(xx(1), lx, cctk_delta_space(1))
+        rand2 = coord_rand(xx(2), ly, cctk_delta_space(2))
     	phi0(1) = (w0*(xx(3)+lz*(phase(1)+rand1+rand2-1.5)))*Meter + golden*(n-1)
     	phi0(2) = (w0*(xx(3)+lz*(phase(2)+rand1+rand2-1.5)))*Meter + golden*(n-1)
     	phi0(3) = (w0*(xx(3)+lz*(phase(3)+rand1+rand2-1.5)))*Meter + golden*(n-1)
@@ -213,12 +208,8 @@ contains
     do n = 1, freq_max
     
         w0 = n*wcy
-        seed1 = INT(xx(1))
-    	seed2 = INT(xx(3))
-        call RANDOM_SEED(seed1)
-        call RANDOM_NUMBER(rand1)
-        call RANDOM_SEED(seed2)
-        call RANDOM_NUMBER(rand2)
+        rand1 = coord_rand(xx(1), lx, cctk_delta_space(1))
+        rand2 = coord_rand(xx(3), lz, cctk_delta_space(3))
         phi0(8) = (w0*(xx(2)+ly*(phase(8)+rand1+rand2-1.5)))*Meter + golden*(n-1)
     	phi0(9) = (w0*(xx(2)+ly*(phase(9)+rand1+rand2-1.5)))*Meter + golden*(n-1)
     	phi0(10) = (w0*(xx(2)+ly*(phase(10)+rand1+rand2-1.5)))*Meter + golden*(n-1)
@@ -253,12 +244,8 @@ contains
     do n = 1, freq_max
     
         w0 = n*wcx
-        seed1 = INT(xx(2))
-    	seed2 = INT(xx(3))
-        call RANDOM_SEED(seed1)
-        call RANDOM_NUMBER(rand1)
-        call RANDOM_SEED(seed2)
-        call RANDOM_NUMBER(rand2)
+        rand1 = coord_rand(xx(2), ly, cctk_delta_space(2))
+        rand2 = coord_rand(xx(3), lz, cctk_delta_space(3))
         phi0(15) = (w0*(xx(1)+lx*(phase(15)+rand1+rand2-1.5)))*Meter + golden*(n-1)
     	phi0(16) = (w0*(xx(1)+lx*(phase(16)+rand1+rand2-1.5)))*Meter + golden*(n-1)
     	phi0(17) = (w0*(xx(1)+lx*(phase(17)+rand1+rand2-1.5)))*Meter + golden*(n-1)

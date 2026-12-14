@@ -187,13 +187,8 @@ contains
     do n = 1, freq_max
     
     	w0 = n*wcz
-    	seed1 = INT(xx(1))
-    	seed2 = INT(xx(2))
-        call RANDOM_SEED(seed1)
-        call RANDOM_NUMBER(rand1)
-        call RANDOM_SEED(seed2)
-        call RANDOM_NUMBER(rand2)
-   
+        rand1 = coord_rand(xx(1), lx, cctk_delta_space(1))
+        rand2 = coord_rand(xx(2), ly, cctk_delta_space(2))
         Amp0 = rho_pert*ts_ratio*(w0/HH_geo)**tensor_spec
         
         phi0(43) = (w0*(xx(3)+lz*(phase(43)+rand1+rand2-1.5)))*Meter + golden*(n-1)
@@ -223,13 +218,8 @@ contains
     do n = 1, freq_max
     
         w0 = n*wcy
-        seed1 = INT(xx(1))
-    	seed2 = INT(xx(3))
-        call RANDOM_SEED(seed1)
-        call RANDOM_NUMBER(rand1)
-        call RANDOM_SEED(seed2)
-        call RANDOM_NUMBER(rand2)
-    
+        rand1 = coord_rand(xx(1), lx, cctk_delta_space(1))
+        rand2 = coord_rand(xx(3), lz, cctk_delta_space(3))
         Amp0 = rho_pert*ts_ratio*(w0/HH_geo)**tensor_spec
 
         phi0(45) = (w0*(xx(2)+ly*(phase(45)+rand1+rand2-1.5)))*Meter + golden*(n-1)
@@ -259,13 +249,8 @@ contains
     do n = 1, freq_max
     
         w0 = n*wcx
-        seed1 = INT(xx(2))
-    	seed2 = INT(xx(3))
-        call RANDOM_SEED(seed1)
-        call RANDOM_NUMBER(rand1)
-        call RANDOM_SEED(seed2)
-        call RANDOM_NUMBER(rand2)
-    
+        rand1 = coord_rand(xx(2), ly, cctk_delta_space(2))
+        rand2 = coord_rand(xx(3), lz, cctk_delta_space(3))
         Amp0 = rho_pert*ts_ratio*(w0/HH_geo)**tensor_spec
 
         phi0(47) = (w0*(xx(1)+lx*(phase(47)+rand1+rand2-1.5)))*Meter + golden*(n-1)
