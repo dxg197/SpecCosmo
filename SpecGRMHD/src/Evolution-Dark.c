@@ -461,7 +461,11 @@ SC_LOOP3_END
         }
         
         if (EErad[index] > 1.0e-80) {
-        	EErad_dt[index] = (4.0/3.0)*(aa_avg*pow(aa_ratio,-1.5))*Kavg*EErad[index]; 
+        	/* dE/dt = (4/3) alpha K E with the lapse and K of the current RK stage. It used the grid
+        	   averages from MHD_Analysis (aa_avg*aa_ratio^-1.5 for the lapse, Kavg), computed once
+        	   per step and frozen across the stages: first order in time, so E fell slower than a^-4
+        	   (+0.24% after 40 steps at 32^3) and the density drifted above critical. */
+        	EErad_dt[index] = (4.0/3.0)*alpha[index]*TrK[index]*EErad[index];
         }
         
         if ((EErad[index] <= 1.0e-80) || (Kavg > 0.0)) {
