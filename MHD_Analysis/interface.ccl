@@ -113,6 +113,7 @@ CCTK_REAL scale_factor TYPE=Scalar Timelevels=2
 CCTK_REAL real_time TYPE=Scalar Timelevels=1
 {
         actual_time
+        univ_age_dt
         time_step
         univ_age_T1
         univ_age_T2

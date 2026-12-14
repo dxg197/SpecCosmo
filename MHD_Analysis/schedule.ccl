@@ -27,6 +27,11 @@ schedule analysis2 at ANALYSIS after analysis1 before analysis3
   WRITES: MHD_Analysis::real_time(Everywhere)
 } "Calculate interesting data"
 
+schedule MHD_Analysis_LatestBackground AT PRESTEP
+{
+  LANG: C
+} "Make the latest background values (scale factor, TrK_avg, ...) current for the evolution"
+
 schedule analysis3 at ANALYSIS after analysis2
 {
   LANG: Fortran

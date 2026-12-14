@@ -477,7 +477,9 @@ subroutine analysis3(CCTK_ARGUMENTS)
     
     HH_avg_p = HH_out_avg_p/3.085678e19
     
-    delta_univ_age = univ_age - univ_age_p
+    ! the age increment of the previous step (this read univ_age - univ_age_p, which with the
+    ! lagged time levels was minus that increment, and is 0 now that they are current)
+    delta_univ_age = univ_age_dt
     
     ! Initial guess for transition scale factors
     ! scale_T1 = 6.97e11
@@ -511,6 +513,7 @@ subroutine analysis3(CCTK_ARGUMENTS)
     	univ_age = univ_age_p + (scale_ratio-1.0)*(scale/scale_T2)*(((HH_avg_p-HH_avg)/(delta_univ_age*HH_avg**2))*LOG(scale/scale_T2) + 1.0/(HH_avg*(scale/scale_T2)))
         !PRINT *, 'Dark Energy Dominated Universe'
     END IF
+    univ_age_dt = univ_age - univ_age_p
     
     DO k = kstart, kend
        DO j = jstart, jend
