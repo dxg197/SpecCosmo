@@ -486,9 +486,13 @@ with the validation in the commit message); the others are reported here for the
       initial wavelengths used the box length including ghost zones; the sign of Λ.
     - MoL: step-size control ignored errors ≥ 100% and NaNs, read past the stage arrays, and
       ignored a dt outside [min, max].
-    Result (32³ Biermann, 40 iterations): Ω = 8πGρ/(3H²) stays within 0.3% of 1 (it was off by
-    0.5% from the first step), H ∝ a⁻² to 1.5e-4, T ∝ 1/a to 0.07%, and 1, 2 and 4 processes give
-    the same scale factor and initial data.
+    - Radiation: the energy decayed with the lapse and K averaged once per step (first order in
+      time, slower than a⁻⁴, the cause of the drift above critical density); the 1% reset to
+      irad·a⁻⁴ could never fire (`&&` for `||`) and pointed two steps back. It now runs once per
+      step at PRESTEP (`SpecGRMHD_RadiationReset`) and warns when it fires.
+    Result (32³ Biermann, 40 iterations): Ω = 8πGρ/(3H²) = 1 to 1e-7 at every step (was 1.005 after
+    the first step and 1.0027 at step 40), the radiation follows a⁻⁴ to 1e-6, H ∝ a⁻² to 1.5e-4,
+    and 1, 2 and 4 processes give the same scale factor and initial data.
 
 ## Repository layout
 
