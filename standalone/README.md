@@ -278,10 +278,10 @@ parameter (`HH_out_avg`) and the gravitational-wave strain (`strain_avg`) at eve
 iteration, so any output can be mapped to a or age. `IOHDF5::xdmf_time` puts the time, scale
 factor or age on ParaView/VisIt's time axis.
 
-In the Biermann setup the scale factor and age from MHD_Analysis do not change during the run
-(TrK becomes positive everywhere after the first step, and `analysis3` averages only points with
-TrK < 0, so it keeps its initial values; see note 13). Until that is resolved, use
-`out_when = "time"`: in the radiation era a ∝ t^½, so equal steps in ln t are equal steps in ln a.
+Tested in the Biermann setup at 32³ (`frw_linear`): with `out_when = "scale_factor"` and
+`out_dlog = 0.02`, output is written at iterations 0, 5, 13, 19, 23, 27 and 30, exactly where
+ln a passes a multiple of 0.02. Over those 30 iterations a grows from 4.028e-16 to 4.491e-16 and
+follows a ∝ t^½ (radiation era) to 0.06%.
 
 ### Reading the output with kuibit
 
@@ -366,12 +366,16 @@ run (for example by the phase-transition analysis) are saved and restored. To re
   non-cubic FFT fix (note 6) every evolved variable is still bit-identical; the Hamiltonian
   constraint changes because it is divided by the density (≈1e-17 here), which turns the
   ≈1e-17 round-off of spectral derivatives of the constant metric into O(1) values.
-* **MPI** (Biermann setup at 32³ with deterministic `swave3D` + `homo` initial data): 1, 2 and 4
-  processes give the same evolved variables to round-off (≈1e-13) when
-  `MHD_Analysis::keep_flat = "no"`. With `keep_flat = "yes"` results depend on the process
-  count because of note 2 below. The same is true under Cactus.
-* **GPU physics** (A100; Biermann setup at 32³, 5 iterations, one process): the full GPU time
-  step agrees with the CPU within 7e-8 (seed magnetic field ≈1e-53; everything else smaller);
+* **MPI** (Biermann setup at 32³, `frw_linear` initial data (deterministic with `random = "no"`),
+  10 iterations): 1, 2 and 4 processes give the same evolved variables to round-off (≤1e-10
+  relative; dark-matter density 2e-16) when `MHD_Analysis::keep_flat = "no"`. Fields that are
+  themselves round-off (the `*_diff` metric deviations ≈1e-12, off-diagonal stresses) and
+  `Polar` (note 2) differ. With `keep_flat = "yes"` results depend on the process count
+  because of note 2 below. (An earlier check with `swave3D` initial data only covered the
+  first step; see note 13.)
+* **GPU physics** (A100; Biermann setup at 32³ with `swave3D` initial data, 5 iterations, one
+  process; this covers only the first step, see note 13): the full GPU time step agrees with
+  the CPU within 7e-8 (seed magnetic field ≈1e-53; everything else smaller);
   the CPU fallback of the CUDA build agrees with a plain build within 9e-8.
 * **GPU derivatives** (A100, CUDA 13.2; Biermann setup at 32³, 5 iterations): the GPU path on 1 and 4
   processes agrees with the CPU code on 1 process as closely as the CPU code on 4 processes
@@ -448,14 +452,12 @@ with the validation in the commit message); the others are reported here for the
     is dealiased like the others. In the 32³ Biermann test this changes the momentum by 2e-11
     (relative), because the off-diagonal fluxes are tiny there.
 
-13. **The scale factor and age from MHD_Analysis stay at their initial values in the Biermann
-    setup.** TrK starts at ≈0 (−1e-39) and is +8.9e7 at every point after the first step, while
-    `analysis3` averages `exp(2φ)` and TrK only over points with TrK < 0. With none left, the
-    averages are 0/0 = NaN and the code keeps the previous values (`aa_out_avg` and
-    `scale_output`, `univ_age`, `HH_out_avg`; `HH_true` becomes NaN). `strain_avg` does not
-    change either. φ itself does not change either (32³, 80 iterations,
-    simulation time ×3.4). This comes from the physics code, not the runtime; whether it is
-    intended with `slicing = "scale"` and `initial_gauge = "scale"` is still to be decided.
+13. **`SpecGRMHD::TrK_max` stops the evolution wherever TrK ≥ TrK_max** (default 0): the
+    BSSN, MHD and dark-matter right-hand sides are set to zero there, since TrK ≥ 0 means a
+    collapsing universe. Initial data without expansion (`swave3D`, where TrK starts at
+    round-off zero) therefore stop evolving after the first step, and MHD_Analysis's scale
+    factor, age and Hubble parameter keep their initial values. Use expanding initial data
+    (`frw_linear`, as in the Biermann parameter file) or raise `TrK_max`.
 
 ## Repository layout
 
