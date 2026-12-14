@@ -31,7 +31,7 @@ subroutine analysis3(CCTK_ARGUMENTS)
     integer, parameter :: calc_gauge_scale       = 6
     
     CCTK_REAL xx(3)
-    CCTK_REAL offset(3), delta_univ_age, HH_avg, HH_avg_p
+    CCTK_REAL offset(3), delta_univ_age, HH_avg, HH_avg_p, lnr_age, nexp_age
     CCTK_REAL zero, zmax, zmin, lz, alph, beta(3)
     CCTK_REAL rho_od, b_x_od, b_y_od, b_z_od, temp_of, rho_otd, rho_c, rho_ratio, rho_of
     CCTK_REAL temp_od, pp_od, KijKij, vv_x_od, vv_y_od, vv_z_od, rho_otf
@@ -498,25 +498,31 @@ subroutine analysis3(CCTK_ARGUMENTS)
        call CCTK_WARN(1,"Reduction of epsilon failed!");
     endif
     
+    ! Age: integrate dt = da/(a H) over the step, valid in every era (radiation, matter, dark
+    ! energy and the mixtures between them). 1/H is taken as a power of a between the two ends of
+    ! the step, a^n with n = ln(H_p/H)/ln(a/a_p), which is exact in a single-component era
+    ! (radiation n = 2, matter n = 3/2). This replaces separate radiation, matter and dark-energy
+    ! formulas joined at the switches, which put the age 8% low at recombination.
+    IF ((scale_ratio > 1.0) .and. (HH_avg > 0.0) .and. (HH_avg_p > 0.0)) THEN
+       lnr_age = LOG(scale_ratio)
+       nexp_age = LOG(HH_avg_p/HH_avg)/lnr_age
+       IF (ABS(nexp_age*lnr_age) > 1.0e-8) THEN
+          univ_age = univ_age_p + (EXP(nexp_age*lnr_age) - 1.0)/(nexp_age*HH_avg_p)
+       ELSE
+          univ_age = univ_age_p + lnr_age/HH_avg_p
+       END IF
+    ELSE
+       univ_age = univ_age_p
+    END IF
+
+    ! the era bookkeeping (univ_age_T1/T2, scale_T1/T2 mark the last radiation- and
+    ! matter-dominated steps) is kept for output
     IF ((rad_out_avg + rho_out_avg*eps_avg) >= (rho_out_avg + rho_dark_avg)) THEN
-    	!univ_age = 1.0/(2.0*HH_temp*Second)
-    	! exact increment of t = itime*scale**2 over the step (was 2*itime*(r-1)*scale**2, first
-    	! order in r = scale_ratio: about 1.5*(r-1) too large per step, 7.6% in age at r ~ 1.05)
-    	univ_age = univ_age_p + itime*(scale)**2.0*(1.0 - 1.0/scale_ratio**2.0)
     	univ_age_T1 = univ_age
     	scale_T1 = scale
-    	!PRINT *, 'Radiation Dominated Universe'
     else IF (((rho_out_avg + rho_dark_avg) > (rad_out_avg + rho_out_avg*eps_avg)).and.((rho_out_avg + rho_dark_avg)*Density >= cosmo_constant/(8.0*pi))) THEN
-    	!univ_age = 1.0/(1.5*HH_temp*Second)
-    	! exact increment of t = univ_age_T1*(scale/scale_T1)**1.5 (was first order in scale_ratio)
-    	univ_age = univ_age_p + univ_age_T1*(scale/scale_T1)**1.5*(1.0 - scale_ratio**(-1.5))
     	univ_age_T2 = univ_age
     	scale_T2 = scale
-    	!PRINT *, 'Matter Dominated Universe'
-    else IF (((rho_out_avg + rho_dark_avg) > (rad_out_avg + rho_out_avg*eps_avg)).and.((rho_out_avg + rho_dark_avg)*Density < cosmo_constant/(8.0*pi))) THEN
-    	!univ_age = 1.0/(HH_temp*Second)
-    	univ_age = univ_age_p + (scale_ratio-1.0)*(scale/scale_T2)*(((HH_avg_p-HH_avg)/(delta_univ_age*HH_avg**2))*LOG(scale/scale_T2) + 1.0/(HH_avg*(scale/scale_T2)))
-        !PRINT *, 'Dark Energy Dominated Universe'
     END IF
     univ_age_dt = univ_age - univ_age_p
     
