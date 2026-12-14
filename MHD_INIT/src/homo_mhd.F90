@@ -135,7 +135,7 @@ contains
     
     do m = 0,3
      do n = 0,3
-      Tvac(m,n) = cosmo_constant*g_inv(m,n)/(8.0*pi)
+      Tvac(m,n) = -cosmo_constant*g_inv(m,n)/(8.0*pi) ! sign as in SpecGRMHD/Evolution-Dark.c
      end do
     end do
     
