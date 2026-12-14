@@ -1390,8 +1390,8 @@ if (sc_is_slicing_harmonic && (! fix_lapse)) {
 		}
 		
 		bssn_bb_x_dt[index] += H_parm*bssn_gamma_x_dt[index] - bssn_bb_x[index];
-		bssn_bb_y_dt[index] += H_parm*bssn_gamma_x_dt[index] - bssn_bb_y[index];
-		bssn_bb_z_dt[index] += H_parm*bssn_gamma_x_dt[index] - bssn_bb_z[index];
+		bssn_bb_y_dt[index] += H_parm*bssn_gamma_y_dt[index] - bssn_bb_y[index]; /* was gamma_x */
+		bssn_bb_z_dt[index] += H_parm*bssn_gamma_z_dt[index] - bssn_bb_z[index]; /* was gamma_x */
 		
 		}
 		
