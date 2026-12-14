@@ -3,7 +3,7 @@
 
 # Source files in this directory
 SRCS = ADM-2-BSSN.c BSSN-2-ADM.c Evolution-BSSN.c Evolution-MHD.c \
-       InitSymBound.c MoLRegister.c Startup.c Evolution-Dark.c \
+       InitSymBound.c MoLRegister.c Startup.c Evolution-Dark.c RadReset.c \
        SpecDeriv_Scalar.c SpecDeriv_Scalar2.c SpecDeriv_Vector.c \
        SpecDeriv_Vector2.c SpecDeriv_Tensor.c SpecDeriv_Tensor2.c \
        SpecDeriv_Tensor_4D.c SpecDeriv_Tensor2_4D.c \

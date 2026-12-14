@@ -454,11 +454,7 @@ SC_LOOP3_END
         SD_y_dt[index] = SD_y_dot;
         SD_z_dt[index] = SD_z_dot;
         
-        EERad0 = irad*Density*pow(aa_avg/(aa_ratio*aa_ratio),-4.0);
-        
-        if ((EErad[index] < 0.99*EERad0) && (EErad[index] > 1.01*EERad0)) {
-        	EErad[index] = EERad0;
-        }
+        /* the 1% reset to irad*a^-4 is in RadReset.c (once per step, PRESTEP) */
         
         if (EErad[index] > 1.0e-80) {
         	/* dE/dt = (4/3) alpha K E with the lapse and K of the current RK stage. It used the grid

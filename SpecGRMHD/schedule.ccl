@@ -211,3 +211,8 @@ schedule GROUP ApplyBCs AS MHD_ApplyBCs IN Calc_Boundaries AFTER MHD_Boundaries
 
 
 
+
+schedule SpecGRMHD_RadiationReset AT PRESTEP AFTER MHD_Analysis_LatestBackground
+{
+  LANG: C
+} "Reset the radiation energy if it leaves 1% of irad*a^-4"
