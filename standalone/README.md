@@ -267,10 +267,14 @@ The output directory also receives a copy of the parameter file and `parameters-
 With the last three, `IOHDF5::out_at` lists the values (`"1e-11 1e-10 1e-9"`), or else output is
 written each time the logarithm passes a multiple of `IOHDF5::out_dlog` (0.1 = every 10.5%).
 Output happens at the first iteration at or past each value; the initial data are always
-written. The scale factor and age come from MHD_Analysis (`aa_out_avg`, `univ_age`).
+written. The scale factor is MHD_Analysis's `scale_output` (the physical a, 1 today; `aa_out_avg`
+is the same in code units, 1 at the start) and the age is `univ_age` in seconds. Because the two
+scale factors differ only by a constant, `out_dlog` steps are the same with either; `out_at`
+values are physical a.
 
 Every HDF5 dataset carries `time`, `scale_factor` and `age` attributes, every spectrum block and
-`spectra.h5` dataset too, and `cosmology.asc` lists iteration, time, scale factor and age at every
+`spectra.h5` dataset too, and `cosmology.asc` lists iteration, time, scale factor, age, `aa_out_avg`, the Hubble
+parameter (`HH_out_avg`) and the gravitational-wave strain (`strain_avg`) at every
 iteration, so any output can be mapped to a or age. `IOHDF5::xdmf_time` puts the time, scale
 factor or age on ParaView/VisIt's time axis.
 
@@ -447,8 +451,9 @@ with the validation in the commit message); the others are reported here for the
 13. **The scale factor and age from MHD_Analysis stay at their initial values in the Biermann
     setup.** TrK starts at ≈0 (−1e-39) and is +8.9e7 at every point after the first step, while
     `analysis3` averages `exp(2φ)` and TrK only over points with TrK < 0. With none left, the
-    averages are 0/0 = NaN and the code keeps the previous values (`aa_out_avg`, `univ_age`,
-    `HH_out_avg`; `HH_true` becomes NaN). φ itself does not change either (32³, 80 iterations,
+    averages are 0/0 = NaN and the code keeps the previous values (`aa_out_avg` and
+    `scale_output`, `univ_age`, `HH_out_avg`; `HH_true` becomes NaN). `strain_avg` does not
+    change either. φ itself does not change either (32³, 80 iterations,
     simulation time ×3.4). This comes from the physics code, not the runtime; whether it is
     intended with `slicing = "scale"` and `initial_gauge = "scale"` is still to be decided.
 

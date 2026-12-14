@@ -769,14 +769,17 @@ static void output_hdf5(cGH *GH) {
 }
 
 /* ------------------------------------------------------------- spectra */
-/* Scale factor and age of the universe from MHD_Analysis (NaN when that thorn's variables are
- * absent). They are the values of process 0 (see README note 2). */
-static void cosmic_clock(const cGH *GH, double *a, double *age) {
-  *a = *age = NAN;
-  int va = CCTK_VarIndex("mhd_analysis::aa_out_avg"), vt = CCTK_VarIndex("mhd_analysis::univ_age");
+/* a grid scalar of MHD_Analysis, NaN when absent; process 0's value (see README note 2) */
+static double analysis_scalar(const cGH *GH, const char *name) {
+  int vi = CCTK_VarIndex(name);
   const CCTK_REAL *p;
-  if (va >= 0 && (p = CCTK_VarDataPtrI(GH, 0, va))) *a = *p;
-  if (vt >= 0 && (p = CCTK_VarDataPtrI(GH, 0, vt))) *age = *p;
+  return vi >= 0 && (p = CCTK_VarDataPtrI(GH, 0, vi)) ? *p : NAN;
+}
+/* the scale factor (mhd_analysis::scale_output, the physical a with a = 1 today) and the age of
+ * the universe in seconds (mhd_analysis::univ_age) */
+static void cosmic_clock(const cGH *GH, double *a, double *age) {
+  *a = analysis_scalar(GH, "mhd_analysis::scale_output");
+  *age = analysis_scalar(GH, "mhd_analysis::univ_age");
 }
 
 static int already_spectral(const char *name) { /* MHD_Analysis fields that hold spectra */
@@ -973,7 +976,7 @@ static int hdf5_due(cGH *GH) {
   if (use_time && !(x > 0)) CCTKi_Fatal("IOHDF5::out_when = \"time\" needs a positive time (cctk_time is %g)", x);
   if (!(isfinite(x) && x > 0))
     CCTKi_Fatal("IOHDF5::out_when = \"%s\" needs a positive %s from MHD_Analysis (mhd_analysis::%s is %g)",
-                P_HDF5.out_when, use_age ? "age" : "scale factor", use_age ? "univ_age" : "aa_out_avg", x);
+                P_HDF5.out_when, use_age ? "age" : "scale factor", use_age ? "univ_age" : "scale_output", x);
   static double prev = NAN;
   int write = 0;
   if (P_HDF5.out_at && *P_HDF5.out_at) {
@@ -990,21 +993,26 @@ static int hdf5_due(cGH *GH) {
   return write;
 }
 
-/* iteration, time, scale factor and age at every step, to map any output to a or age */
+/* iteration, time, scale factor, age, Hubble parameter and GW strain at every step, to map any
+ * output to a or age */
 static void output_cosmology(const cGH *GH) {
   double a, age;
   cosmic_clock(GH, &a, &age);
   if (rank != 0 || (!isfinite(a) && !isfinite(age))) return;
+  double a_code = analysis_scalar(GH, "mhd_analysis::aa_out_avg"), H = analysis_scalar(GH, "mhd_analysis::HH_out_avg");
+  double strain = analysis_scalar(GH, "mhd_analysis::strain_avg");
   char fn[PATH_MAX + 32];
   snprintf(fn, sizeof fn, "%s/cosmology.asc", out_dir);
   int isnew;
   FILE *f = open_out(fn, &isnew);
   if (!f) CCTKi_Fatal("cannot create or open the output file %s (disk full, quota, or no permission?)", fn);
   if (isnew)
-    fprintf(f, "# SpecCosmo: scale factor (mhd_analysis::aa_out_avg) and age of the universe in seconds "
-               "(mhd_analysis::univ_age) at every iteration\n%s# 1:iteration 2:time 3:scale_factor 4:age\n",
+    fprintf(f, "# SpecCosmo: MHD_Analysis at every iteration: scale factor (scale_output, a = 1 today), age of the "
+               "universe in s (univ_age), scale factor in code units (aa_out_avg), Hubble parameter (HH_out_avg), "
+               "gravitational-wave strain (strain_avg)\n%s"
+               "# 1:iteration 2:time 3:scale_factor 4:age 5:aa_out_avg 6:hubble 7:strain\n",
             created_line);
-  fprintf(f, "%d %.17g %.17g %.17g\n", GH->cctk_iteration, GH->cctk_time, a, age);
+  fprintf(f, "%d %.17g %.17g %.17g %.17g %.17g %.17g\n", GH->cctk_iteration, GH->cctk_time, a, age, a_code, H, strain);
   fclose(f);
 }
 
