@@ -326,8 +326,8 @@ class JobsWindow(tk.Toplevel):
         b = ttk.Frame(self, padding=(8, 0))
         b.pack(fill="x")
         for text, cmd in (("Refresh", self.refresh), ("Show log", self.show_log), ("Stop (checkpoint)", self.stop),
-                          ("Cancel", self.cancel), ("Fetch results…", self.fetch), ("Resume", self.resume),
-                          ("Remove from list", self.forget)):
+                          ("Cancel", self.cancel), ("Analyze (no download)", self.analyze), ("Fetch results…", self.fetch),
+                          ("Resume", self.resume), ("Remove from list", self.forget)):
             ttk.Button(b, text=text, command=cmd).pack(side="left", padx=(0, 6))
         self.out = tk.Text(self, wrap="none", height=14, font=("Menlo" if os.uname().sysname == "Darwin" else "Monospace", 10),
                            background="#111", foreground="#e8e8e8")
@@ -405,6 +405,12 @@ class JobsWindow(tk.Toplevel):
         if jid and messagebox.askyesno(APP, "Cancel %s now? Without a checkpoint the run cannot be resumed."
                                        % jid, parent=self):
             self._job_action("Cancelling", R.cancel)
+
+    def analyze(self):
+        """Plot and summarize the job's output on the Results tab; the remote computer reduces it."""
+        jid = self.selected()
+        if jid:
+            self.app.analyze_job(jid)
 
     def fetch(self):
         jid = self.selected()

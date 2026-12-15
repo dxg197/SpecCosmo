@@ -203,6 +203,20 @@ ON THIS COMPUTER
 remote computer (they are large and only needed there to resume); "Resume" continues a job from \
 its last checkpoint remotely.
 
+ANALYZING WITHOUT DOWNLOADING
+Results tab > Source: pick a remote job (or "Analyze (no download)" in the Remote jobs… window). \
+The remote computer reads the output itself, with a small script sent over ssh each time (it \
+needs python3 there; nothing is installed), and sends back only what is shown:
+  file list                        names and sizes of the scalar, 1D and spectrum files
+  plot                             scalar series thinned to at most 2000 points, the last 1D output
+                                   block, or up to 8 spectrum times
+  Summary                          the latest scale factor, age, background age and age check,
+                                   Hubble rate, maximum fluid speed (vmag_max), density contrast,
+                                   dT/T, |B|, the scale-factor printouts and NaN warnings in the log
+X axis switches scalar plots between time, scale factor and age (matched by iteration); axes turn \
+logarithmic when the data span more than three decades. This works while the job runs. The same \
+from a terminal: speccosmo_remote.py analyze JOB [summary | list | get FILE].
+
 ssh uses your own keys, agent and ~/.ssh/config; no password is stored. On sites with two-factor \
 login, connect once in a Terminal; the connection is then shared for 10 minutes.
 """

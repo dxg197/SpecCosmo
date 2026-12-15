@@ -670,24 +670,58 @@ class App(tk.Tk):
             var.set(d)
 
     # ----------------------------------------------------------- Results tab
+    LOCAL_SOURCE = "This computer (the run folder above)"
+    X_AXES = {"time": None, "scale factor": "scale_output.average.asc", "age": "univ_age.average.asc"}
+
     def _build_results_tab(self):
         f = ttk.Frame(self.nb, padding=8)
+        self.results_tab = f
         self.nb.add(f, text="Results")
         top = ttk.Frame(f)
         top.pack(fill="x")
+        ttk.Label(top, text="Source:").pack(side="left")
+        self.res_source = tk.StringVar(value=self.LOCAL_SOURCE)
+        self.res_sources = {self.LOCAL_SOURCE: None}
+        self.res_combo = ttk.Combobox(top, textvariable=self.res_source, state="readonly", width=52,
+                                      values=[self.LOCAL_SOURCE])
+        self.res_combo.pack(side="left", padx=(4, 8))
+        self.res_combo.bind("<<ComboboxSelected>>", lambda e: self.refresh_results())
+        self.res_combo.bind("<Button-1>", lambda e: self._reload_sources(), add="+")
+        Tooltip(self.res_combo, "Plot the output of a local run, or of a remote job without downloading it: "
+                                "the remote computer reads the files and sends back only what is plotted "
+                                "(scalar series thinned to 2000 points, the last 1D output, up to 8 spectra).")
         ttk.Button(top, text="Refresh", command=self.refresh_results).pack(side="left")
-        ttk.Label(top, text="Scalar, 1D and spectrum output files. HDF5 files (*.h5) open directly "
-                            "in ParaView/VisIt via the *.xmf files, or in Python with h5py.",
-                  foreground="#666").pack(side="left", padx=8)
+        ttk.Button(top, text="Summary", command=self.show_summary).pack(side="left", padx=(6, 0))
+        ttk.Label(top, text="X axis:").pack(side="left", padx=(12, 2))
+        self.res_xaxis = tk.StringVar(value="scale factor")
+        xa = ttk.Combobox(top, textvariable=self.res_xaxis, state="readonly", width=12,
+                          values=list(self.X_AXES))
+        xa.pack(side="left")
+        xa.bind("<<ComboboxSelected>>", lambda e: self.plot_selected())
+        Tooltip(xa, "Horizontal axis of scalar plots. Scale factor and age come from scale_output and "
+                    "univ_age, matched by iteration. Axes switch to logarithmic when the data span more "
+                    "than three decades.")
+        ttk.Label(top, text="Filter:").pack(side="left", padx=(12, 2))
+        self.res_filter = tk.StringVar()
+        fe = ttk.Entry(top, textvariable=self.res_filter, width=18)
+        fe.pack(side="left")
+        self.res_filter.trace_add("write", lambda *a: self._fill_results())
+        ttk.Label(f, text="Scalar, 1D and spectrum output files. HDF5 files (*.h5) open directly in ParaView/VisIt "
+                          "via the *.xmf files, or in Python with h5py.", foreground="#666").pack(fill="x", pady=(4, 0))
         pw = ttk.PanedWindow(f, orient="horizontal")
         pw.pack(fill="both", expand=True, pady=6)
         lb_frame = ttk.Frame(pw)
         self.files = tk.Listbox(lb_frame, width=40, exportselection=False)
+        sb = ttk.Scrollbar(lb_frame, orient="vertical", command=self.files.yview)
+        self.files.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
         self.files.pack(fill="both", expand=True)
         self.files.bind("<<ListboxSelect>>", lambda e: self.plot_selected())
         pw.add(lb_frame, weight=1)
         self.plot_frame = ttk.Frame(pw)
         pw.add(self.plot_frame, weight=4)
+        self.res_names = []
+        self._plot_token = 0
         self.fig = None
         try:
             import matplotlib
@@ -702,6 +736,37 @@ class App(tk.Tk):
         except Exception:
             ttk.Label(self.plot_frame, text="Install matplotlib to plot results here.").pack(pady=20)
 
+    def _reload_sources(self):
+        """Offer every remote job in ~/.speccosmo/jobs.json, newest first."""
+        if speccosmo_remote_gui is None:
+            return
+        R = speccosmo_remote_gui.R
+        self.res_sources = {self.LOCAL_SOURCE: None}
+        for j in reversed(R.jobs()):
+            label = "%s  [%s, %s]" % (j["id"], j.get("host", "?"), (j.get("state") or "?").lower())
+            self.res_sources[label] = j["id"]
+        self.res_combo["values"] = list(self.res_sources)
+        if self.res_source.get() not in self.res_sources:  # keep the selected job across state changes
+            cur = self._remote_job()
+            match = [k for k, v in self.res_sources.items() if cur and v == cur]
+            self.res_source.set(match[0] if match else self.LOCAL_SOURCE)
+
+    def _remote_job(self):
+        label = self.res_source.get()
+        if label in self.res_sources:
+            return self.res_sources[label]
+        return label.split()[0] if label != self.LOCAL_SOURCE else None
+
+    def analyze_job(self, job_id):
+        """Show a remote job's output on the Results tab (from the Remote jobs window)."""
+        self._reload_sources()
+        for label, jid in self.res_sources.items():
+            if jid == job_id:
+                self.res_source.set(label)
+        self.nb.select(self.results_tab)
+        self.refresh_results()
+        self.show_summary()
+
     def output_dir(self):
         d = self.vars["IOUtil::out_dir"].get()
         if "$parfile" in d:
@@ -709,8 +774,34 @@ class App(tk.Tk):
             d = d.replace("$parfile", stem)
         return d if os.path.isabs(d) else os.path.join(self.workdir.get(), d)
 
-    def refresh_results(self):
+    def _fill_results(self):
+        pat = self.res_filter.get().strip().lower()
         self.files.delete(0, "end")
+        for n in self.res_names:
+            if pat in n.lower():
+                self.files.insert("end", n)
+
+    def refresh_results(self):
+        jid = self._remote_job()
+        self.res_names = []
+        self._fill_results()
+        if jid:
+            self.status.set("Listing the output of %s on the remote computer…" % jid)
+            R = speccosmo_remote_gui.R
+
+            def done(r, jid=jid):
+                if self._remote_job() != jid:
+                    return
+                self.res_names = [n for n, _size in r["files"]]
+                self._fill_results()
+                if not r["exists"]:
+                    self.status.set("%s: no output folder yet (%s)" % (jid, r["outdir"]))
+                else:
+                    self.status.set("%s: %d ASCII output files, %d HDF5 files in %s (on the remote computer)"
+                                    % (jid, len(r["files"]), r["hdf5_files"], r["outdir"]))
+            speccosmo_remote_gui.run_bg(self, lambda: R.analyze_list(jid), done,
+                                        lambda e: self.status.set("Cannot list %s: %s" % (jid, e)))
+            return
         d = self.output_dir()
         if not os.path.isdir(d):
             self.status.set("Output directory %s does not exist yet." % d)
@@ -719,21 +810,47 @@ class App(tk.Tk):
         sd = os.path.join(d, "spectra")
         if os.path.isdir(sd):
             names += sorted("spectra/" + n for n in os.listdir(sd) if n.endswith(".spectrum.asc"))
-        for n in names:
-            self.files.insert("end", n)
+        self.res_names = names
+        self._fill_results()
         self.status.set("%d ASCII output files in %s" % (len(names), d))
 
-    def plot_spectrum(self, path, name):
+    def show_summary(self):
+        """Latest cosmology scalars, scale-factor printouts and NaN warnings, in a window."""
+        jid = self._remote_job()
+        if jid:
+            R = speccosmo_remote_gui.R
+            self.status.set("Summarizing %s on the remote computer…" % jid)
+            speccosmo_remote_gui.run_bg(self, lambda: R.format_summary(R.analyze_summary(jid), jid),
+                                        lambda text: (self._summary_window(jid, text), self.status.set("")),
+                                        lambda e: self.status.set("Cannot summarize %s: %s" % (jid, e)))
+            return
+        import speccosmo_analyze
+        d = self.output_dir()
+        if not os.path.isdir(d):
+            self.status.set("Output directory %s does not exist yet." % d)
+            return
+        self._summary_window("local run", speccosmo_analyze.format_summary(
+            speccosmo_analyze.summary(self.workdir.get(), d), d))
+
+    def _summary_window(self, title, text):
+        w = tk.Toplevel(self)
+        w.title("Summary: %s" % title)
+        w.geometry("760x520")
+        t = tk.Text(w, wrap="none", font=("Menlo" if sys.platform == "darwin" else "Monospace", 11))
+        t.pack(fill="both", expand=True, padx=8, pady=8)
+        t.insert("end", text)
+        t.configure(state="disabled")
+
+    def plot_spectrum(self, lines, name):
         """Power spectra: power per k against k, one curve per output time (at most 8 shown)."""
         blocks, head = [], None
-        with open(path) as fh:
-            for line in fh:
-                if line.startswith("# iteration"):
-                    w = line.split()
-                    head = {"it": int(w[2]), "time": float(w[4]), "a": float(w[6]), "age": float(w[8])}
-                    blocks.append((head, []))
-                elif blocks and line.strip() and not line.startswith("#"):
-                    blocks[-1][1].append([float(x) for x in line.split()])
+        for line in lines:
+            if line.startswith("# iteration"):
+                w = line.split()
+                head = {"it": int(w[2]), "time": float(w[4]), "a": float(w[6]), "age": float(w[8])}
+                blocks.append((head, []))
+            elif blocks and line.strip() and not line.startswith("#"):
+                blocks[-1][1].append([float(x) for x in line.split()])
         blocks = [b for b in blocks if b[1] and any(r[6] > 0 for r in b[1])]
         if not blocks:
             self.status.set("%s: no nonzero spectrum yet" % name)
@@ -763,17 +880,72 @@ class App(tk.Tk):
         if not self.fig or not self.files.curselection():
             return
         name = self.files.get(self.files.curselection()[0])
-        path = os.path.join(self.output_dir(), name)
+        jid = self._remote_job()
+        self._plot_token += 1
+        token = self._plot_token
+        if jid:
+            R = speccosmo_remote_gui.R
+            self.status.set("Reading %s of %s on the remote computer…" % (name, jid))
+
+            xfile = self.X_AXES.get(self.res_xaxis.get())
+
+            def work(name=name, jid=jid, xfile=xfile):
+                text = R.analyze_get(jid, name)
+                xtext = None
+                if xfile and xfile != name and "\n# 1:iteration 2:time 3:data" in "\n" + text:
+                    try:
+                        xtext = R.analyze_get(jid, xfile)
+                    except R.RemoteError:
+                        pass
+                return text, xtext
+
+            def done(res, name=name, jid=jid):
+                if token == self._plot_token:  # ignore answers for an earlier click
+                    self.plot_lines(res[0].splitlines(), name, "%s (remote, reduced)" % jid,
+                                    res[1].splitlines() if res[1] else None)
+            speccosmo_remote_gui.run_bg(self, work, done,
+                                        lambda e: self.status.set("Cannot read %s: %s" % (name, e)))
+            return
+        try:
+            with open(os.path.join(self.output_dir(), name), errors="replace") as fh:
+                lines = fh.read().splitlines()
+        except OSError as e:
+            self.status.set("Cannot read %s: %s" % (name, e))
+            return
+        xlines = None
+        xfile = self.X_AXES.get(self.res_xaxis.get())
+        if xfile and xfile != name:
+            try:
+                with open(os.path.join(self.output_dir(), xfile), errors="replace") as fh:
+                    xlines = fh.read().splitlines()
+            except OSError:
+                pass
+        self.plot_lines(lines, name, xlines=xlines)
+
+    @staticmethod
+    def _scalar_rows(lines):
+        out = []
+        for line in lines or ():
+            if line.strip() and not line.startswith("#"):
+                c = line.split()
+                if len(c) == 3:
+                    out.append((int(float(c[0])), float(c[1]), float(c[2])))
+        return out
+
+    def _autolog(self, values, axis):
+        import math
+        pos = [v for v in values if v > 0 and math.isfinite(v)]
+        if len(pos) > 1 and not any(v < 0 for v in values) and max(pos) / min(pos) > 1e3:  # zeros are skipped
+            (self.ax.set_xscale if axis == "x" else self.ax.set_yscale)("log")
+
+    def plot_lines(self, lines, name, source="", xlines=None):
         self.ax.clear()
         try:
             if name.endswith(".spectrum.asc"):
-                self.plot_spectrum(path, name)
-                self.fig.tight_layout()
-                self.canvas.draw()
-                return
-            rows, last_block = [], []
-            with open(path) as fh:
-                for line in fh:
+                self.plot_spectrum(lines, name)
+            else:
+                rows, last_block = [], []
+                for line in lines:
                     if line.startswith("# iteration"):
                         last_block = []
                     if not line.strip() or line.startswith("#"):
@@ -781,23 +953,37 @@ class App(tk.Tk):
                     cols = line.split()
                     rows.append(cols)
                     last_block.append(cols)
-            if not rows:
-                return
-            if len(rows[0]) == 3:  # scalar: it time value
-                t = [float(r[1]) for r in rows]
-                v = [float(r[2]) for r in rows]
-                self.ax.plot(t, v, "-")
-                self.ax.set_xlabel("time")
-            else:  # 1D: plot the last time block against the varying coordinate
-                ax_idx = {"x": 9, "y": 10, "z": 11, "d": 11}.get(name.rsplit(".", 2)[-2], 11)
-                xs = [float(r[ax_idx]) for r in last_block]
-                ys = [float(r[12]) for r in last_block]
-                self.ax.plot(xs, ys, ".-")
-                self.ax.set_xlabel("xyzd"[[9, 10, 11, 11].index(ax_idx)] if ax_idx != 11 else name.rsplit(".", 2)[-2])
-                self.ax.set_title("last output: iteration %s" % last_block[0][0])
-            self.ax.set_ylabel(name.split(".")[0])
+                if not rows:
+                    self.status.set("%s: no data yet" % name)
+                    self.canvas.draw()
+                    return
+                if len(rows[0]) == 3:  # scalar: it time value
+                    data = self._scalar_rows(lines)
+                    xlabel = "time"
+                    xmap = {it: x for it, _t, x in self._scalar_rows(xlines)} if xlines else None
+                    if xmap:
+                        data = [(it, xmap[it], v) for it, _t, v in data if it in xmap]
+                        xlabel = self.res_xaxis.get() + (" (s)" if self.res_xaxis.get() == "age" else "")
+                    t = [r[1] for r in data]
+                    v = [r[2] for r in data]
+                    self.ax.plot(t, v, "-")
+                    self._autolog(t, "x")
+                    self._autolog(v, "y")
+                    self.ax.set_xlabel(xlabel)
+                    self.ax.set_title("%d points" % len(data) + (" — " + source if source else ""), fontsize=9)
+                else:  # 1D: plot the last time block against the varying coordinate
+                    ax_idx = {"x": 9, "y": 10, "z": 11, "d": 11}.get(name.rsplit(".", 2)[-2], 11)
+                    xs = [float(r[ax_idx]) for r in last_block]
+                    ys = [float(r[12]) for r in last_block]
+                    self.ax.plot(xs, ys, ".-")
+                    self.ax.set_xlabel("xyzd"[[9, 10, 11, 11].index(ax_idx)] if ax_idx != 11 else name.rsplit(".", 2)[-2])
+                    self.ax.set_title("last output: iteration %s" % last_block[0][0]
+                                      + (" — " + source if source else ""), fontsize=9)
+                self.ax.set_ylabel(name.split(".")[0])
             self.fig.tight_layout()
             self.canvas.draw()
+            if source:
+                self.status.set("%s: %s" % (name, source))
         except Exception as e:
             self.status.set("Cannot plot %s: %s" % (name, e))
 

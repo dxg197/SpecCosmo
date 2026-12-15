@@ -22,6 +22,7 @@ Command line:
     speccosmo_remote.py list | probe NAME | build NAME
     speccosmo_remote.py submit NAME run.par [--nprocs N] [--nodes N] [--walltime HH:MM:SS] ...
     speccosmo_remote.py jobs | status JOB | log JOB | stop JOB | cancel JOB | fetch JOB [DEST] | resume JOB
+    speccosmo_remote.py analyze JOB [summary | list | get FILE]   (reduced on the remote computer)
 """
 import argparse
 import datetime
@@ -39,6 +40,9 @@ import tarfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+from speccosmo_analyze import format_summary  # noqa: E402 - re-exported for the GUI
 CONFIG_DIR = os.path.expanduser(os.environ.get("SPECCOSMO_CONFIG_DIR", "~/.speccosmo"))
 REMOTES_FILE = os.path.join(CONFIG_DIR, "remotes.json")
 JOBS_FILE = os.path.join(CONFIG_DIR, "jobs.json")
@@ -725,6 +729,38 @@ def fetch(job_id, dest=None, include_checkpoints=False, include_hdf5=True, log=p
     return dest
 
 
+# ----------------------------------------------------------------------------- analysis in place
+ANALYZE_SCRIPT = os.path.join(HERE, "speccosmo_analyze.py")
+
+
+def _analyze(job_id, *args, timeout=300):
+    """Run speccosmo_analyze.py on the computer that holds the job's output (sent on stdin, nothing
+    is installed there) and return its text output. Only the reduced result travels."""
+    job = get_job(job_id)
+    with open(ANALYZE_SCRIPT, "rb") as fh:
+        code = fh.read()
+    argv = " ".join([_q(job["run_dir"]), shlex.quote(job["out_dir"])] + [shlex.quote(str(a)) for a in args[1:]])
+    script = ('PY=$(command -v python3 || command -v python) || { echo "no python3 on this computer" >&2; exit 3; }\n'
+              '"$PY" - %s %s' % (shlex.quote(args[0]), argv))
+    return Remote(get_profile(job["profile"])).run(script, stdin_data=code, timeout=timeout)
+
+
+def analyze_list(job_id):
+    """The job's ASCII output files and their sizes, listed on the remote computer."""
+    return json.loads(_analyze(job_id, "list"))
+
+
+def analyze_get(job_id, name, maxpoints=2000):
+    """One output file reduced on the remote computer (scalars decimated, last 1D block,
+    at most 8 spectra), in the file's own format."""
+    return _analyze(job_id, "get", name, int(maxpoints))
+
+
+def analyze_summary(job_id):
+    """Latest cosmology scalars, scale-factor printouts, progress and NaN warnings of a job."""
+    return json.loads(_analyze(job_id, "summary"))
+
+
 def resume(job_id, nprocs=None, walltime=None, log=print):
     """Start a new job that recovers from the latest checkpoint of an earlier one."""
     job = get_job(job_id)
@@ -763,6 +799,10 @@ def main(argv=None):
     f = sub.add_parser("fetch")
     f.add_argument("job"); f.add_argument("dest", nargs="?"); f.add_argument("--checkpoints", action="store_true")
     f.add_argument("--no-hdf5", action="store_true")
+    an = sub.add_parser("analyze", help="analyze a job's output on the remote computer, without downloading it")
+    an.add_argument("job"); an.add_argument("what", nargs="?", default="summary", choices=("summary", "list", "get"))
+    an.add_argument("name", nargs="?", help="output file for 'get', e.g. scale_output.average.asc")
+    an.add_argument("--max-points", type=int, default=2000)
     args = ap.parse_args(argv)
     try:
         if args.cmd == "add":
@@ -799,6 +839,18 @@ def main(argv=None):
             print(fetch(args.job, args.dest, include_checkpoints=args.checkpoints, include_hdf5=not args.no_hdf5))
         elif args.cmd == "resume":
             print(resume(args.job)["id"])
+        elif args.cmd == "analyze":
+            if args.what == "summary":
+                print(format_summary(analyze_summary(args.job), args.job))
+            elif args.what == "list":
+                r = analyze_list(args.job)
+                for n, size in r["files"]:
+                    print("%10d  %s" % (size, n))
+                print("%d ASCII files, %d HDF5 files in %s" % (len(r["files"]), r["hdf5_files"], r["outdir"]))
+            else:
+                if not args.name:
+                    ap.error("analyze JOB get needs a file name")
+                print(analyze_get(args.job, args.name, args.max_points))
     except RemoteError as e:
         print("error: %s" % e, file=sys.stderr)
         return 1
