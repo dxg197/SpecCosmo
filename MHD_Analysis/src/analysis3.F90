@@ -32,6 +32,8 @@ subroutine analysis3(CCTK_ARGUMENTS)
     
     CCTK_REAL xx(3)
     CCTK_REAL offset(3), delta_univ_age, HH_avg, HH_avg_p, lnr_age, nexp_age
+    CCTK_REAL lna_bg, h_bg, x_bg, w_bg, sum_bg
+    INTEGER n_bg
     CCTK_REAL zero, zmax, zmin, lz, alph, beta(3)
     CCTK_REAL rho_od, b_x_od, b_y_od, b_z_od, temp_of, rho_otd, rho_c, rho_ratio, rho_of
     CCTK_REAL temp_od, pp_od, KijKij, vv_x_od, vv_y_od, vv_z_od, rho_otf
@@ -525,6 +527,30 @@ subroutine analysis3(CCTK_ARGUMENTS)
     	scale_T2 = scale
     END IF
     univ_age_dt = univ_age - univ_age_p
+
+    ! Background age check: the exact age of the homogeneous background at the run's mean scale
+    ! factor, t = itime + integral of d(ln a)/H with H^2 = (8 pi G/3)(irad a^-4 + (irho + irho_dark)
+    ! a^-3) + Lambda/3 (Simpson's rule in ln a; a = 1 at the start). It depends only on a, so it is
+    ! the same in every box. age_check = univ_age/univ_age_bg - 1 stays small (~1e-4) while the
+    ! grid-averaged expansion follows the background, and grows if perturbations or nonlinear
+    ! structure contaminate it.
+    univ_age_bg = itime
+    IF (scale > 1.0) THEN
+       n_bg = 2000
+       lna_bg = LOG(scale)
+       h_bg = lna_bg/n_bg
+       sum_bg = 0.0
+       DO i = 0, n_bg
+          x_bg = i*h_bg
+          w_bg = 2.0
+          IF (MOD(i,2) == 1) w_bg = 4.0
+          IF ((i == 0) .or. (i == n_bg)) w_bg = 1.0
+          sum_bg = sum_bg + w_bg/SQRT((8.0*pi/3.0)*Density*(irad*EXP(-4.0*x_bg) &
+                   + (irho + irho_dark)*EXP(-3.0*x_bg)) + cosmo_constant/3.0)
+       END DO
+       univ_age_bg = itime + sum_bg*h_bg/3.0
+    END IF
+    age_check = univ_age/univ_age_bg - 1.0
     
     DO k = kstart, kend
        DO j = jstart, jend

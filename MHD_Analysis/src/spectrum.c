@@ -34,7 +34,7 @@ void Spectrum(CCTK_ARGUMENTS)
   CCTK_REAL hcrossx_spec_PSD, hcrossy_spec_PSD, hcrossz_spec_PSD;
   CCTK_REAL rho_spec_real, temp_spec_real, temp1, rhod1, strain1, gwspec1;
   CCTK_REAL rho_spec_imag, temp_spec_imag, hubble1, gg[4][4], vv[4], bb[4];
-  CCTK_REAL bb_mag_temp, vv_mag_avg, bb_mag_avg, scale_factor, utime, strain[4], scale;
+  CCTK_REAL bb_mag_temp, vv_mag_avg, bb_mag_avg, scale_factor, utime, utime_bg, strain[4], scale;
   CCTK_REAL vv_mag_max, bb_mag_max, delta_rho_max, delta_dark_max, delta_temp_max, rho_avg;
   
   
@@ -270,6 +270,7 @@ for(k=kstart; k < kend; k++)
 ierr = CCTK_Reduce(cctkGH, -1, handle1, 1, CCTK_VARIABLE_REAL, &scale_factor, 1, CCTK_VarIndex("MHD_Analysis::scale_output"));
 ierr = CCTK_Reduce(cctkGH, -1, handle1, 1, CCTK_VARIABLE_REAL, &scale, 1, CCTK_VarIndex("MHD_Analysis::aa_out_avg"));
 ierr = CCTK_Reduce(cctkGH, -1, handle1, 1, CCTK_VARIABLE_REAL, &utime, 1, CCTK_VarIndex("MHD_Analysis::univ_age"));
+ierr = CCTK_Reduce(cctkGH, -1, handle1, 1, CCTK_VARIABLE_REAL, &utime_bg, 1, CCTK_VarIndex("MHD_Analysis::univ_age_bg"));
 ierr = CCTK_Reduce(cctkGH, -1, handle1, 1, CCTK_VARIABLE_REAL, &hubble1, 1, CCTK_VarIndex("MHD_Analysis::HH_out_avg"));
 ierr = CCTK_Reduce(cctkGH, -1, handle1, 1, CCTK_VARIABLE_REAL, &temp1, 1, CCTK_VarIndex("MHD_Analysis::temp_out_avg"));
 ierr = CCTK_Reduce(cctkGH, -1, handle1, 1, CCTK_VARIABLE_REAL, &rhod1, 1, CCTK_VarIndex("MHD_Analysis::rho_dark_avg"));
@@ -287,6 +288,7 @@ ierr = CCTK_Reduce(cctkGH, -1, handle2, 1, CCTK_VARIABLE_REAL, &delta_temp_max, 
 
 	printf("\n Scale Factor = %e \n",scale_factor);
 	printf(" Universe Age = %e \n",utime);
+	printf(" Background Age = %e (age check %+.2e) \n",utime_bg,utime/utime_bg - 1.0);
 	printf(" Hubble Parmeter = %e \n",hubble1);
 	printf(" L2Norm B-field Mag= %e \n",bb_mag_max);
 	printf(" L2Norm Velocity Mag= %e \n",vv_mag_max);
