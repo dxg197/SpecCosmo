@@ -80,11 +80,11 @@ solved alongside.
    File > New (defaults: Biermann 128³) loads the standard Biermann-battery setup. File > Open \
 reads an existing .par file (Cactus parameter files work unchanged).
    "Physical scale" (top bar) sets the box size and rescales the initial perturbations. The \
-default, CMB, is the calibrated setup: a box about 30 Gpc across with dT/T = 4.0e-5 at \
+default, CMB, is the calibrated setup: a box of half-width 29 Gpc (58 Gpc across) with dT/T = 4.0e-5 at \
 recombination on the Planck 2018 background. Mpc, kpc and pc shrink the box; the scalar \
 amplitudes then follow the Planck tilt, k^((n_s-1)/2) with n_s = 0.9649, ts_ratio keeps the \
-tensors flat, and the EW/QCD velocities and the background stay the same. "Custom box size" \
-takes any size. These smaller scales are extrapolations: dT is only measured above about 10 Mpc. \
+tensors flat, and the EW/QCD velocities and the background stay the same. Mpc, kpc and pc are \
+half-widths (the pc box spans -1 ... +1 pc). "Custom box size" takes any half-width. These smaller scales are extrapolations: dT is only measured above about 10 Mpc. \
 Any parameter can still be edited on the tabs afterwards.
 
 2. Edit the parameters.
@@ -95,7 +95,7 @@ all tabs. "Validate" checks every value against its allowed range.
 
 3. Save and run.
    Save writes a normal text parameter file. On the Run tab choose the number of MPI processes \
-and press Run; the output appears live. "Check only" validates and prints the schedule without \
+and press "Start simulation"; the output appears live. "Check parameters" validates and prints the schedule without \
 running. For a cluster, use "Run on a remote computer" (see the Remote runs tab) or File > Export \
 cluster job script.
 
@@ -157,7 +157,7 @@ cctk_iteration the step number; Cactus::cctk_itlast or cctk_final_time end the r
 SCHEDULE
 Cactus runs routines in named phases ("bins"): STARTUP, BASEGRID, INITIAL (initial data), EVOL \
 (time steps; MoL's groups inside it), ANALYSIS (diagnostics), TERMINATE. The thorns' \
-schedule.ccl files say which routine runs where; "Check only" on the Run tab prints the resulting \
+schedule.ccl files say which routine runs where; "Check parameters" on the Run tab prints the resulting \
 schedule. At the end of every run a timer report shows the time spent in each routine.
 
 OUTPUT AND CHECKPOINTS
@@ -198,8 +198,8 @@ The output stays on the remote computer while the job runs and afterwards, until
 ON THIS COMPUTER
   ~/.speccosmo/remotes.json        the computers you added (host, work directory, scheduler, ...)
   ~/.speccosmo/jobs.json           the jobs you submitted, so the program can find them again
-  wherever you choose              copies made with "Download results" (Remote jobs… window)
-"Download results" copies the run directory with tar over ssh. Checkpoints are left on the \
+  wherever you choose              copies made with "Fetch results…" (Remote jobs… window)
+"Fetch results…" copies the run directory with tar over ssh. Checkpoints are left on the \
 remote computer (they are large and only needed there to resume); "Resume" continues a job from \
 its last checkpoint remotely.
 

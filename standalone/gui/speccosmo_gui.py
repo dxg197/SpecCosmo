@@ -851,6 +851,7 @@ class App(tk.Tk):
                 blocks.append((head, []))
             elif blocks and line.strip() and not line.startswith("#"):
                 blocks[-1][1].append([float(x) for x in line.split()])
+        gw = name.endswith("gw_strain.spectrum.asc")  # 10 columns: k f f_today modes ... h_c ... trusted
         blocks = [b for b in blocks if b[1] and any(r[6] > 0 for r in b[1])]
         if not blocks:
             self.status.set("%s: no nonzero spectrum yet" % name)
@@ -860,16 +861,25 @@ class App(tk.Tk):
             blocks = [blocks[int(round(i * step))] for i in range(8)]
         import math
         for i, (h, rows) in enumerate(blocks):
-            k = [r[3] for r in rows if r[6] > 0 and r[10] > 0]
-            p = [r[6] for r in rows if r[6] > 0 and r[10] > 0]
+            if gw:  # characteristic strain against today's frequency, trusted shells only
+                k = [r[2] for r in rows if r[6] > 0 and r[9] > 0]
+                p = [r[6] for r in rows if r[6] > 0 and r[9] > 0]
+            else:
+                k = [r[3] for r in rows if r[6] > 0 and r[10] > 0]
+                p = [r[6] for r in rows if r[6] > 0 and r[10] > 0]
             if math.isfinite(h["a"]):
                 label = "a = %.4g (it %d)" % (h["a"], h["it"])
             else:
                 label = "t = %.4g (it %d)" % (h["time"], h["it"])
             self.ax.loglog(k, p, ".-", label=label, color=self._cmap(i / max(1, len(blocks) - 1)))
-        self.ax.set_xlabel("k (1 / grid length unit)")
-        self.ax.set_ylabel("power per k")
-        self.ax.set_title(name.split("/")[-1].replace(".spectrum.asc", "") + " (shells inside the Nyquist limit)")
+        if gw:
+            self.ax.set_xlabel("frequency today (Hz)")
+            self.ax.set_ylabel("characteristic strain h_c")
+            self.ax.set_title("gravitational-wave strain (trusted shells)")
+        else:
+            self.ax.set_xlabel("k (1 / grid length unit)")
+            self.ax.set_ylabel("power per k")
+            self.ax.set_title(name.split("/")[-1].replace(".spectrum.asc", "") + " (shells inside the Nyquist limit)")
         self.ax.legend(fontsize=8)
 
     def _cmap(self, x):
@@ -1044,6 +1054,7 @@ class App(tk.Tk):
         self._load_defaults()
         self.par_path = None
         self.file_label.configure(text="(unsaved)")
+        self._sync_scale()
 
     def open_par(self):
         fn = filedialog.askopenfilename(filetypes=[("Parameter files", "*.par"), ("All files", "*")])
@@ -1248,6 +1259,12 @@ class App(tk.Tk):
         if not self._ensure_saved():
             return
         self.nb.select(0)
+        stale = os.path.join(self.output_dir(), "STOP")  # left by an earlier Stop: would end this run at once
+        if os.path.exists(stale):
+            try:
+                os.remove(stale)
+            except OSError:
+                pass
         self._start(self._command())
 
     def check_only(self):
@@ -1264,8 +1281,8 @@ class App(tk.Tk):
         self.q.put(None)
 
     def _poll(self):
+        n = 0
         try:
-            n = 0
             while n < 2000:
                 line = self.q.get_nowait()
                 n += 1
@@ -1281,12 +1298,12 @@ class App(tk.Tk):
                     continue
                 tag = "err" if ("error" in line.lower() or "warning" in line.lower()) else None
                 self.log.insert("end", line, tag)
-            if n:
-                self.log.see("end")
-                if int(self.log.index("end-1c").split(".")[0]) > 20000:
-                    self.log.delete("1.0", "5000.0")
         except queue.Empty:
             pass
+        if n:  # also when the queue ran dry (the usual case), not only after 2000 lines
+            self.log.see("end")
+            if int(self.log.index("end-1c").split(".")[0]) > 20000:
+                self.log.delete("1.0", "5000.0")
         self.after(150, self._poll)
 
     def stop(self):
@@ -1321,8 +1338,9 @@ class App(tk.Tk):
             subprocess.Popen(["xdg-open", d])
 
     def on_close(self):
-        if self.proc and not messagebox.askyesno(APP, "A simulation is running. Quit anyway? "
-                                                     "(The simulation keeps running in the background.)"):
+        if self.proc and not messagebox.askyesno(APP, "A simulation is running. Quit anyway? Its output goes to "
+                                                     "this window, so it may stop when the window closes: use "
+                                                     "Stop first to end it cleanly (with a checkpoint if enabled)."):
             return
         self.destroy()
 
@@ -1381,7 +1399,8 @@ class ScaleDialog(tk.Toplevel):
             hw = float(self.value.get()) * scales.UNITS[self.unit.get()]
         except (ValueError, KeyError):
             return None
-        return hw if hw > 0 else None
+        import math
+        return hw if hw > 0 and math.isfinite(hw) else None
 
     def _update(self):
         hw = self._half_width()
@@ -1513,6 +1532,12 @@ def main():
         sys.exit("Cannot find params_schema.json. Build SpecCosmo first (it is generated in build/generated/) "
                  "or pass --schema.")
     app = App(schema, args.parfile)
+    if sys.platform == "darwin":  # a .par double-clicked in Finder, or dropped on the Dock icon
+        def open_documents(*paths):
+            pars = [p for p in paths if p.lower().endswith(".par")]
+            if pars:
+                app.load_par(pars[-1])
+        app.createcommand("::tk::mac::OpenDocument", open_documents)
     app.mainloop()
 
 

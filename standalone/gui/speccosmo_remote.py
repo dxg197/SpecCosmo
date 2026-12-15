@@ -37,6 +37,7 @@ import shlex
 import subprocess
 import sys
 import tarfile
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -130,11 +131,28 @@ def get_job(job_id):
     raise RemoteError("no job %r in %s" % (job_id, JOBS_FILE))
 
 
+_jobs_lock = threading.Lock()  # the GUI updates jobs.json from several threads
+
+
 def update_job(job):
-    allj = [j for j in jobs() if j["id"] != job["id"]]
-    allj.append(job)
-    allj.sort(key=lambda j: j.get("submitted", ""))
-    _save(JOBS_FILE, allj)
+    with _jobs_lock:
+        allj = [j for j in jobs() if j["id"] != job["id"]]
+        allj.append(job)
+        allj.sort(key=lambda j: j.get("submitted", ""))
+        _save(JOBS_FILE, allj)
+
+
+def merge_job(job_id, fields):
+    """Update some fields of the stored record as it is now (another thread may have changed it while
+    we were talking to the remote computer). A job removed meanwhile stays removed."""
+    with _jobs_lock:
+        allj = jobs()
+        for j in allj:
+            if j["id"] == job_id:
+                j.update(fields)
+                _save(JOBS_FILE, allj)
+                return j
+    return dict({"id": job_id}, **fields)  # removed from the list meanwhile: not stored again
 
 
 # ----------------------------------------------------------------------------- ssh transport
@@ -199,7 +217,13 @@ class Remote:
         ex = " ".join("--exclude=%s" % shlex.quote(e) for e in excludes)
         cmd = self._ssh_base() + ["bash -lc %s" % shlex.quote("cd %s && tar -czf - %s ." % (_q(remote_dir), ex))]
         with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as p:
-            with tarfile.open(fileobj=p.stdout, mode="r|gz") as tf:
+            try:
+                tf = tarfile.open(fileobj=p.stdout, mode="r|gz")
+            except tarfile.ReadError:
+                p.wait()
+                raise RemoteError("download failed: %s" % (p.stderr.read().decode(errors="replace")[-500:]
+                                                           or "no data from %s" % self.p["host"]))
+            with tf:
                 for m in tf:
                     if m.name.startswith("/") or ".." in m.name.split("/") or not (m.isfile() or m.isdir()):
                         continue  # never write outside the destination; skip links and devices
@@ -208,7 +232,10 @@ class Remote:
                     else:
                         tf.extract(m, local_dir)
             err = p.stderr.read().decode(errors="replace")
-            if p.wait() != 0:
+            rc = p.wait()
+            if rc == 1 and "changed as we read it" in err:
+                return  # GNU tar: a file of the running job grew meanwhile; everything was copied
+            if rc != 0:
                 raise RemoteError("download failed: %s" % err[-500:])
 
 
@@ -515,15 +542,24 @@ def ensure_runtime(profile, info=None, want_cuda=False, log=print, bundle_path=N
 
 # ----------------------------------------------------------------------------- jobs
 def _par_value(text, key):
-    m = re.search(r"(?im)^\s*%s\s*=\s*\"?([^\"\n#]*)\"?" % re.escape(key), text)
-    return m.group(1).strip() if m else None
+    """The value of the last assignment of key; "IO::x" also matches the "IOUtil::x" spelling."""
+    k = re.escape(key)
+    if key.lower().startswith("io::"):
+        k = r"IO(?:Util)?::" + re.escape(key[4:])
+    ms = re.findall(r"(?im)^\s*%s\s*=\s*\"?([^\"\n#]*)\"?" % k, text)
+    return ms[-1].strip() if ms else None
 
 
 def _walltime_minutes(wt):
+    """Slurm wall-time formats: M, M:S, H:M:S, D-H, D-H:M, D-H:M:S."""
     parts = [int(x) for x in wt.replace("-", ":").split(":")]
-    if "-" in wt:  # D-HH:MM:SS
+    if "-" not in wt and len(parts) == 1:
+        return float(parts[0])
+    if "-" not in wt and len(parts) == 2:
+        return parts[0] + parts[1] / 60.0
+    if "-" in wt:  # D-H[:M[:S]]
         d, rest = parts[0], parts[1:]
-        parts = [d * 24 + rest[0]] + rest[1:]
+        parts = [d * 24 + rest[0]] + rest[1:] + [0] * (3 - len(rest))
     while len(parts) < 3:
         parts = [0] + parts
     return parts[0] * 60 + parts[1] + parts[2] / 60.0
@@ -574,7 +610,8 @@ def job_script(profile, info, job, rt, build_info):
 
 
 def submit(profile_name, par_path, nprocs=1, nodes=1, walltime="01:00:00", partition=None, account=None, qos=None,
-           gpus=None, name=None, log=print, recover_from=None, bundle_path=None):
+           gpus=None, name=None, log=print, recover_from=None, bundle_path=None, par_text=None):
+    """par_text, if given, is used instead of reading par_path (resume: the remote run.par)."""
     profile = get_profile(profile_name)
     info = probe(profile)
     if gpus is None and str(profile.get("gpus", "auto")) == "auto" and info.get("scheduler") == "direct" \
@@ -583,8 +620,11 @@ def submit(profile_name, par_path, nprocs=1, nodes=1, walltime="01:00:00", parti
         log("found %s NVIDIA GPU(s) on %s; building with GPU support" % (info.get("gpus"), profile["host"]))
     want_cuda = bool(gpus) and str(gpus) not in ("0", "none", "auto")
     rt, build_info = ensure_runtime(profile, info, want_cuda=want_cuda, log=log, bundle_path=bundle_path)
-    with open(par_path) as fh:
-        par = fh.read()
+    if par_text is None:
+        with open(par_path) as fh:
+            par = fh.read()
+    else:
+        par = par_text
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d-%H%M%S")
     base = re.sub(r"[^A-Za-z0-9_.-]", "_", name or os.path.splitext(os.path.basename(par_path))[0])
     tag = "%s-%s" % (stamp, secrets.token_hex(3))
@@ -594,6 +634,11 @@ def submit(profile_name, par_path, nprocs=1, nodes=1, walltime="01:00:00", parti
     wt_min = _walltime_minutes(walltime)
     if info["scheduler"] != "direct" and wt_min > 20:
         extra.append("Cactus::max_runtime = %d" % int(wt_min - 10))
+        # max_runtime only counts with terminate = runtime/any; iteration (the default), time and either
+        # become "any", which still stops at their own criterion
+        term = (_par_value(par, "Cactus::terminate") or "iteration").lower()
+        if term in ("iteration", "time", "either"):
+            extra.append('Cactus::terminate = "any"')
     if recover_from:
         extra += ['IO::recover = "auto"', 'IO::recover_dir = "%s"' % recover_from]
     par_text = par.rstrip("\n") + "\n" + "\n".join(extra) + "\n"
@@ -633,31 +678,34 @@ def submit(profile_name, par_path, nprocs=1, nodes=1, walltime="01:00:00", parti
 
 
 STATUS_SCRIPT = r'''
-cd RUNDIR 2>/dev/null || { echo "rundir=missing"; exit 0; }
+cd @RUNDIR@ 2>/dev/null || { echo "rundir=missing"; exit 0; }
 echo "started=$(cat .started 2>/dev/null)"; echo "exit=$(cat .exit 2>/dev/null)"
-case SCHED in
-  slurm) [ -n "SID" ] && echo "sched=$(squeue -h -j SID -o %T 2>/dev/null)";
-         [ -n "SID" ] && echo "acct=$(sacct -n -X -j SID -o State 2>/dev/null | head -1 | tr -d ' ')";
-         [ -z "SID" ] && echo "byname=$(squeue -h -n NAME -o %i 2>/dev/null | head -1)" ;;
-  pbs)   [ -n "SID" ] && echo "sched=$(qstat -f SID 2>/dev/null | awk -F'= ' '/job_state/ {print $2}')" ;;
+case @SCHED@ in
+  slurm) [ -n "@SID@" ] && echo "sched=$(squeue -h -j @SID@ -o %T 2>/dev/null)";
+         [ -n "@SID@" ] && echo "acct=$(sacct -n -X -j @SID@ -o State 2>/dev/null | head -1 | tr -d ' ')";
+         [ -z "@SID@" ] && echo "byname=$(squeue -h -n @NAME@ -o %i 2>/dev/null | head -1)" ;;
+  pbs)   [ -n "@SID@" ] && echo "sched=$(qstat -f @SID@ 2>/dev/null | awk -F'= ' '/job_state/ {print $2}')" ;;
   direct) [ -f job.pid ] && kill -0 "$(cat job.pid)" 2>/dev/null && echo "sched=RUNNING" ;;
 esac
 f=job.out
 echo "last=$(grep -E '^ +[0-9]+ +[-0-9.e+]+ +\|' $f 2>/dev/null | tail -1 | awk '{print $1" "$2}')"
 grep -q 'evolution finished' $f 2>/dev/null && echo "finished=$(grep 'evolution finished' $f | tail -1)"
-echo "size_kb=$(du -sk OUTDIR 2>/dev/null | cut -f1)"
+echo "size_kb=$(du -sk @OUTDIR@ 2>/dev/null | cut -f1)"
 '''
 
 
 def status(job_id):
     job = get_job(job_id)
     profile = get_profile(job["profile"])
-    s = STATUS_SCRIPT.replace("RUNDIR", _q(job["run_dir"])).replace("SCHED", job["scheduler"]) \
-        .replace("SID", job.get("sched_id") or "").replace("NAME", "sc-" + job["tag"]).replace("OUTDIR", shlex.quote(job["out_dir"]))
+    # one pass, so that a value containing another token (a par file named SIDM.par) stays intact
+    subst = {"@RUNDIR@": _q(job["run_dir"]), "@SCHED@": job["scheduler"], "@SID@": job.get("sched_id") or "",
+             "@NAME@": "sc-" + job["tag"], "@OUTDIR@": shlex.quote(job["out_dir"])}
+    s = re.sub(r"@(RUNDIR|SCHED|SID|NAME|OUTDIR)@", lambda m: subst[m.group(0)], STATUS_SCRIPT)
     out = Remote(profile).run(s, timeout=60)
     kv = dict(l.split("=", 1) for l in out.splitlines() if "=" in l)
+    fields = {}
     if kv.get("byname") and not job.get("sched_id"):  # reconcile a submission whose answer was lost
-        job["sched_id"] = kv["byname"]
+        fields["sched_id"] = job["sched_id"] = kv["byname"]
     sched = (kv.get("sched") or "").upper()
     if kv.get("rundir") == "missing":
         state = "MISSING"
@@ -677,12 +725,9 @@ def status(job_id):
         state = "NOT STARTED (cancelled?)" if job.get("sched_id") else job["state"]
     else:
         state = job.get("state", "?")
-    job["state"] = state
-    job["progress"] = kv.get("last", "")
-    job["output_kb"] = kv.get("size_kb", "")
-    job["checked"] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
-    update_job(job)
-    return job
+    fields.update(state=state, progress=kv.get("last", ""), output_kb=kv.get("size_kb", ""),
+                  checked=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"))
+    return merge_job(job_id, fields)
 
 
 def log_tail(job_id, lines=60):
@@ -765,13 +810,17 @@ def resume(job_id, nprocs=None, walltime=None, log=print):
     """Start a new job that recovers from the latest checkpoint of an earlier one."""
     job = get_job(job_id)
     profile = get_profile(job["profile"])
-    out = Remote(profile).run("grep -iE '^\\s*IO(Util)?::checkpoint_dir' %s/run.par | tail -1" % _q(job["run_dir"]),
-                              timeout=60, check=False)
-    cp = re.sub(r'^[^=]*=\s*"?([^"]*)"?.*$', r"\1", out.strip()) if out.strip() else job["out_dir"]
+    # the parameters the job actually ran with (the local .par may have been edited or deleted since)
+    run_par = Remote(profile).run("cat %s/run.par" % _q(job["run_dir"]), timeout=60)
+    # drop the lines an earlier submission added; submit() adds them again
+    run_par = run_par.split("\n# added by SpecCosmo remote submission\n")[0]
+    cp = _par_value(run_par, "IO::checkpoint_dir") or "$parfile"  # the runtime's default
+    cp = cp.replace("$parfile", "run")
     cp_dir = cp if cp.startswith("/") else "%s/%s" % (job["run_dir"], cp)
     return submit(job["profile"], job["par"], nprocs=nprocs or job["nprocs"], nodes=job["nodes"],
                   walltime=walltime or job["walltime"], partition=job.get("partition"), account=job.get("account"),
-                  qos=job.get("qos"), gpus=job.get("gpus"), name=job["name"], log=log, recover_from=cp_dir)
+                  qos=job.get("qos"), gpus=job.get("gpus"), name=job["name"], log=log, recover_from=cp_dir,
+                  par_text=run_par)
 
 
 # ----------------------------------------------------------------------------- command line

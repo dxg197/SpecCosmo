@@ -1,7 +1,7 @@
 """Physical-scale presets for the Biermann (frw_linear) setup.
 
 The reference is the CMB-scale box of examples/par/Biermann_VIZ_*_GRc.par (half-width 1.8e11
-code units, about 30 Gpc across), calibrated so that the rms temperature perturbation is
+code units = 29 Gpc at 6.2 code units per pc, so about 58 Gpc across), calibrated so that the rms temperature perturbation is
 dT/T = 4.0e-5 at the radiation-to-matter transition (Barrera et al. 2023, sec. 6), with the
 scalar, EW and QCD contributions balanced, on the Planck 2018 background.
 
@@ -29,7 +29,7 @@ FIXED = [  # (thorn, parameter, value): the same at every scale
 ]
 
 PRESETS = [  # (label, half-width in code units)
-    ("CMB (about 30 Gpc box, calibrated)", REF_HALF_WIDTH),
+    ("CMB (half-width 29 Gpc, calibrated)", REF_HALF_WIDTH),
     ("Mpc", 6.2e6),
     ("kpc", 6.2e3),
     ("pc", 6.2),

@@ -15,9 +15,9 @@ ID="${SPECCOSMO_SIGN_ID:-EDDF28A73A4DFA68D0B49D2DD1FAB741A34777F2}"
 PROFILE="${SPECCOSMO_NOTARY_PROFILE:-ggqc-notary}"
 DIST="${2:-$(cd "$(dirname "$0")/.." && pwd)/dist}"
 APP="$DIST/SpecCosmo.app"
+[ -d "$APP" ] || { echo "ABORT: $APP missing -- run packaging/make_macos_app.py first" >&2; exit 1; }
 VER="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")"
 DMG="$DIST/SpecCosmo-$VER-macOS.dmg"
-[ -d "$APP" ] || { echo "ABORT: $APP missing -- run packaging/make_macos_app.py first" >&2; exit 1; }
 
 machos() {   # every Mach-O in the bundle, deepest paths first (sign inside-out)
   find "$APP" -type f -print0 | while IFS= read -r -d '' f; do

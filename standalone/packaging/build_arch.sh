@@ -7,7 +7,7 @@ arch="$1"; env="$2"
 here="$(cd "$(dirname "$0")/.." && pwd)"
 bdir="${3:-$here/build-macos-$arch}"
 case "$arch" in
-  arm64)  triple=arm64-apple-darwin20.0.0; target=11.0; run=() ;;
+  arm64)  triple=arm64-apple-darwin20.0.0; target=11.0; run=(env) ;;  # (env): never an empty array
   x86_64) triple=x86_64-apple-darwin13.4.0; target=10.15; run=(arch -x86_64) ;;
   *) echo "arch must be arm64 or x86_64" >&2; exit 2 ;;
 esac

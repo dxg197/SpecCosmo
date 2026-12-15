@@ -48,14 +48,33 @@ def _inside(outdir, name):
     return path
 
 
+def kind_of(name):
+    """scalar, 1d, spectrum, or skip: 2D/3D ASCII output (too large to send) and cosmology.asc (the
+    same quantities as scale_output and univ_age, in 8 columns)."""
+    if name.endswith(".spectrum.asc"):
+        return "spectrum"
+    base = os.path.basename(name)
+    if base == "cosmology.asc":
+        return "skip"
+    parts = base.rsplit(".", 2)
+    if len(parts) == 3 and parts[1] in ("x", "y", "z", "d"):
+        return "1d"
+    if len(parts) == 3 and parts[1] in ("xy", "xz", "yz", "xyz"):
+        return "skip"
+    return "scalar"
+
+
 def list_files(rundir, outdir):
     out = os.path.join(rundir, outdir)
-    files, h5 = [], 0
+    files, h5, skipped = [], 0, 0
     if os.path.isdir(out):
         for n in sorted(os.listdir(out)):
             p = os.path.join(out, n)
             if n.endswith(".asc") and os.path.isfile(p):
-                files.append([n, os.path.getsize(p)])
+                if kind_of(n) == "skip":
+                    skipped += 1
+                else:
+                    files.append([n, os.path.getsize(p)])
             elif n.endswith(".h5"):
                 h5 += 1
         sd = os.path.join(out, "spectra")
@@ -63,7 +82,8 @@ def list_files(rundir, outdir):
             for n in sorted(os.listdir(sd)):
                 if n.endswith(".spectrum.asc"):
                     files.append(["spectra/" + n, os.path.getsize(os.path.join(sd, n))])
-    return {"outdir": out, "exists": os.path.isdir(out), "files": files, "hdf5_files": h5}
+    return {"outdir": out, "exists": os.path.isdir(out), "files": files, "hdf5_files": h5,
+            "skipped_2d_3d": skipped}
 
 
 def _tail_line(path, maxbytes=65536):
@@ -82,62 +102,77 @@ def _tail_line(path, maxbytes=65536):
     return None
 
 
-def reduce_file(rundir, outdir, name, maxpoints=MAXPOINTS):
-    path = _inside(os.path.join(rundir, outdir), name)
+def _lines(path):
     with open(path, errors="replace") as fh:
-        lines = fh.read().splitlines()
+        for line in fh:
+            yield line.rstrip("\n")
+
+
+def reduce_file(rundir, outdir, name, maxpoints=MAXPOINTS):
+    """Stream the file (outputs can be large); keep only what one plot needs."""
+    path = _inside(os.path.join(rundir, outdir), name)
+    kind = kind_of(name)
+    if kind == "skip":
+        raise SystemExit("%s is 2D/3D output or cosmology.asc: not reduced here (open it after downloading)" % name)
+    maxpoints = max(2, int(maxpoints))
     header = []
-    for line in lines:
+    for line in _lines(path):
         if line.startswith("#") and not line.startswith("# iteration"):
             header.append(line)
         else:
             break
-    body = lines[len(header):]
-    if name.endswith(".spectrum.asc"):
-        blocks = []
-        for line in body:
-            if line.startswith("# iteration"):
-                blocks.append([line])
-            elif blocks:
-                blocks[-1].append(line)
-        if len(blocks) > MAXSPECTRA:
-            step = (len(blocks) - 1) / float(MAXSPECTRA - 1)
-            blocks = [blocks[int(round(i * step))] for i in range(MAXSPECTRA)]
-        kept = [l for b in blocks for l in b]
-        note = "# speccosmo_analyze: %d of the output times" % len(blocks)
-    else:
-        data = [l for l in body if l.strip() and not l.startswith("#")]
-        ncol = len(data[0].split()) if data else 0
-        if ncol == 3:  # scalar: iteration time value
-            if len(data) > maxpoints:
-                # keep iterations that are multiples of one stride, so that two scalar files with the
-                # same output cadence keep the same rows (the GUI joins them by iteration)
-                its = [int(float(l.split()[0])) for l in data]
-                gaps = [b - a for a, b in zip(its, its[1:]) if b > a]
-                stride = (min(gaps) if gaps else 1) * (-(-len(data) // (maxpoints - 1)))
-                last = data[-1]
-                data = [l for l, it in zip(data, its) if it % stride == 0]
-                if not data or data[-1] is not last:
-                    data.append(last)
-            kept = data
-            note = "# speccosmo_analyze: %d rows" % len(data)
-        else:  # 1D: the last output block only
-            start = 0
-            for i, l in enumerate(body):
-                if l.startswith("# iteration"):
-                    start = i
-            kept = body[start:]
-            note = "# speccosmo_analyze: last output block"
+    if kind == "spectrum":
+        nblocks = sum(1 for l in _lines(path) if l.startswith("# iteration"))
+        if nblocks > MAXSPECTRA:
+            step = (nblocks - 1) / float(MAXSPECTRA - 1)
+            want = set(int(round(i * step)) for i in range(MAXSPECTRA))
+        else:
+            want = set(range(nblocks))
+        kept, b = [], -1
+        for l in _lines(path):
+            if l.startswith("# iteration"):
+                b += 1
+            if b in want:
+                kept.append(l)
+        note = "# speccosmo_analyze: %d of the output times" % len(want)
+    elif kind == "1d":  # the last output block only
+        kept = []
+        for l in _lines(path):
+            if l.startswith("# iteration"):
+                kept = [l]
+            elif kept or (l.strip() and not l.startswith("#") and not header):
+                kept.append(l)
+        note = "# speccosmo_analyze: last output block"
+    else:  # scalar: iteration time value
+        n, gap, prev = 0, None, None
+        for l in _lines(path):
+            if l.strip() and not l.startswith("#"):
+                it = int(float(l.split()[0]))
+                if prev is not None and it > prev and (gap is None or it - prev < gap):
+                    gap = it - prev
+                prev = it
+                n += 1
+        # keep iterations that are multiples of one stride, so that two scalar files with the same output
+        # cadence keep the same rows (the GUI joins them by iteration); the last row is always kept
+        stride = (gap or 1) * max(1, -(-n // (maxpoints - 1))) if n > maxpoints else 1
+        kept, last = [], None
+        for l in _lines(path):
+            if l.strip() and not l.startswith("#"):
+                last = l
+                if int(float(l.split()[0])) % stride == 0:
+                    kept.append(l)
+        if last is not None and (not kept or kept[-1] is not last):
+            kept.append(last)
+        note = "# speccosmo_analyze: %d rows" % len(kept)
     return "\n".join(header + [note] + kept) + "\n"
 
 
 def _log_file(rundir):
+    """job.out (remote jobs) or run.log; nothing else, so an unrelated log is never read."""
     for n in ("job.out", "run.log"):
         if os.path.isfile(os.path.join(rundir, n)):
             return os.path.join(rundir, n)
-    logs = [os.path.join(rundir, n) for n in os.listdir(rundir) if n.endswith((".out", ".log"))] \
-        if os.path.isdir(rundir) else []
-    return max(logs, key=os.path.getmtime) if logs else None
+    return None
 
 
 def summary(rundir, outdir):
@@ -164,7 +199,7 @@ def summary(rundir, outdir):
                 m = STEP_LINE.match(line)
                 if m:
                     res["iteration"] = int(m.group(1))
-                elif "NaN in" in line or "NaNChecker: NaN" in line:
+                elif "NaN in" in line or "NaNChecker:" in line:
                     res["nan_warnings"] += 1
                 elif line.startswith(" Scale Factor ="):
                     block = [line.strip()]
@@ -187,7 +222,10 @@ def format_summary(s, title=""):
         L.append("last step printed: iteration %d" % s["iteration"])
     if s.get("finished"):
         L.append(s["finished"])
-    L.append("NaN warnings in the log: %d" % s.get("nan_warnings", 0))
+    if s.get("log"):
+        L.append("NaN warnings in the log: %d" % s.get("nan_warnings", 0))
+    else:
+        L.append("no log file (job.out or run.log) found: progress and NaN warnings unknown")
     if s.get("latest"):
         L.append("")
         L.append("latest values (iteration):")

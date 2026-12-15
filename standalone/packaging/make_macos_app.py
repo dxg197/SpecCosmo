@@ -31,15 +31,17 @@ import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STANDALONE = os.path.dirname(HERE)
-ROOTS = ["python", "tk", "openmpi", "fftw", "hdf5", "libgfortran5", "libgfortran", "libcxx", "llvm-openmp"]
-SKIP_PKGS = {"pip", "setuptools", "wheel", "packaging", "ca-certificates", "tzdata"}
+# matplotlib-base: the Results tab plots (it pulls in numpy, pillow, freetype, ...)
+ROOTS = ["python", "tk", "openmpi", "fftw", "hdf5", "libgfortran5", "libgfortran", "libcxx", "llvm-openmp",
+         "matplotlib-base"]
+SKIP_PKGS = {"pip", "setuptools", "wheel", "ca-certificates", "tzdata"}  # matplotlib needs "packaging"
 KEEP_BIN = {"python3", "python3.12", "mpirun", "mpiexec", "prterun", "prte", "prted", "pterm", "prun",
             "ompi_info", "prte_info"}
 SKIP_RE = re.compile(r"^(include/|share/(man|doc|info|gtk-doc|bash-completion)/|lib/pkgconfig/|lib/cmake/|"
                      r"lib/.*\.a$|lib/.*\.la$|conda-meta/|etc/conda/|"
                      r"lib/python3\.\d+/(test|idlelib|ensurepip|lib2to3|turtledemo|tkinter/test|"
                      r"unittest/test|distutils/tests|config-3\.\d+-darwin)(/|$)|"
-                     r"lib/python3\.\d+/site-packages/|share/openmpi/.*wrapper-data.*|"
+                     r"lib/python3\.\d+/site-packages/[^/]+/(tests?|testing)/|share/openmpi/.*wrapper-data.*|"
                      r"lib/tk8\.6/demos/|lib/tcl8\.6/tzdata/)")
 ARCHS = ("arm64", "x86_64")
 
@@ -292,7 +294,21 @@ def build(args):
     os.makedirs(os.path.join(share, "share", "speccosmo"), exist_ok=True)
     shutil.copy2(schema, os.path.join(share, "share", "speccosmo", "params_schema.json"))
     shutil.copy2(os.path.join(STANDALONE, "README.md"), os.path.join(share, "README.md"))
-    subprocess.run(["python3", "-m", "compileall", "-q", os.path.join(share, "gui")], check=False)
+    # the sources, for remote runs: speccosmo_remote.source_root() looks for share/thorns/<thorn> and
+    # uploads them with runtime/, tools/ and CMakeLists.txt to be compiled on the remote computer
+    repo = os.path.dirname(STANDALONE)
+    for t in ("MHD_Analysis", "MHD_INIT", "MoL", "SpecGRMHD"):
+        shutil.copytree(os.path.join(repo, t), os.path.join(share, "thorns", t),
+                        ignore=shutil.ignore_patterns("par", "test", "doc", "__pycache__", "*.pyc", "*.o", "*.mod",
+                                                      ".*"))
+    for sub in ("runtime", "tools"):
+        shutil.copytree(os.path.join(STANDALONE, sub), os.path.join(share, sub),
+                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".*"))
+    shutil.copy2(os.path.join(STANDALONE, "CMakeLists.txt"), os.path.join(share, "CMakeLists.txt"))
+    # byte-compile the GUI with the bundled Python 3.12 (the .pyc the app will actually use)
+    tree = os.path.join(res, "arm64")
+    subprocess.run([os.path.join(macos, "python-arm64"), "-I", "-m", "compileall", "-q", os.path.join(share, "gui")],
+                   env={"PYTHONHOME": tree, "PATH": "/usr/bin:/bin"}, check=False, capture_output=True)
     launcher = os.path.join(macos, "SpecCosmo")
     with open(launcher, "w") as fh:
         fh.write(LAUNCHER)
@@ -331,6 +347,12 @@ def verify(app):
             ("mpirun -np 2 speccosmo --version", pre + [R + "/bin/mpirun", "--oversubscribe", "-np", "2",
                                                         R + "/bin/speccosmo", "--version"]),
             ("python + tkinter", pre + [py, "-I", "-c", "import tkinter, json, ssl; print(tkinter.TkVersion)"]),
+            ("matplotlib TkAgg", pre + [py, "-I", "-c", "import matplotlib; matplotlib.use('TkAgg'); "
+                                        "from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg; "
+                                        "print(matplotlib.__version__)"]),
+            ("remote-run sources", pre + [py, "-I", "-c", "import sys; sys.path.insert(0, %r); "
+                                          "import speccosmo_remote as R; print(R.runtime_package()[0])"
+                                          % os.path.join(app, "Contents", "Resources", "share", "gui")]),
         ]
         for name, cmd in checks:
             p = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=120)
