@@ -79,6 +79,13 @@ solved alongside.
 1. Start from a parameter set.
    File > New (defaults: Biermann 128³) loads the standard Biermann-battery setup. File > Open \
 reads an existing .par file (Cactus parameter files work unchanged).
+   "Physical scale" (top bar) sets the box size and rescales the initial perturbations. The \
+default, CMB, is the calibrated setup: a box about 30 Gpc across with dT/T = 4.0e-5 at \
+recombination on the Planck 2018 background. Mpc, kpc and pc shrink the box; the scalar \
+amplitudes then follow the Planck tilt, k^((n_s-1)/2) with n_s = 0.9649, ts_ratio keeps the \
+tensors flat, and the EW/QCD velocities and the background stay the same. "Custom box size" \
+takes any size. These smaller scales are extrapolations: dT is only measured above about 10 Mpc. \
+Any parameter can still be edited on the tabs afterwards.
 
 2. Edit the parameters.
    The tabs group them: Grid & Time, Initial Data, Evolution, Time Integration, Analysis, Output, \

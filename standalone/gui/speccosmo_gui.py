@@ -29,6 +29,7 @@ from tkinter import filedialog, messagebox, ttk
 # The app runs Python isolated (-I), which leaves this folder off sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import speccosmo_help
+import speccosmo_scales as scales
 try:
     import speccosmo_remote_gui
 except Exception as _e:  # noqa: BLE001 - remote runs are optional
@@ -426,6 +427,7 @@ class App(tk.Tk):
         self.tab_of = {}         # parameter key -> its tab (ScrollFrame)
         self.compat_only = COMPAT_ONLY
         self.filter = tk.StringVar()
+        self.scale = tk.StringVar(value=scales.PRESETS[0][0])
         self._build()
         self._load_defaults()
         if par_path:
@@ -484,6 +486,17 @@ class App(tk.Tk):
         self.filter.trace_add("write", lambda *a: self._apply_filter())
         ttk.Button(top, text="Validate", command=self.validate_all).pack(side="left", padx=8)
         ttk.Button(top, text="Help", command=self.show_help).pack(side="left")
+        ttk.Label(top, text="Physical scale:").pack(side="left", padx=(16, 2))
+        sc = ttk.Combobox(top, textvariable=self.scale, state="readonly", width=34,
+                          values=[lab for lab, _ in scales.PRESETS] + [scales.CUSTOM])
+        sc.pack(side="left")
+        sc.bind("<<ComboboxSelected>>", lambda e: self.choose_scale())
+        Tooltip(sc, "Sets the box size and rescales the initial perturbations from the CMB calibration "
+                    "(dT/T = 4.0e-5 at recombination, Planck 2018 background):\n"
+                    "  scalar amplitudes follow the Planck tilt, k^((n_s-1)/2), n_s = %.4f;\n"
+                    "  ts_ratio keeps the tensors flat; EW/QCD velocities and the background are the same "
+                    "at every scale.\nEvery parameter can still be edited afterwards on the tabs."
+                    % scales.N_S)
         self.file_label = ttk.Label(top, text="(unsaved)")
         self.file_label.pack(side="right")
 
@@ -788,6 +801,42 @@ class App(tk.Tk):
         except Exception as e:
             self.status.set("Cannot plot %s: %s" % (name, e))
 
+    # ------------------------------------------------------- physical scale
+    def _half_width(self):
+        p = self.model.find("CartGrid3D", "xmax")
+        try:
+            return float(self.vars[p.key].get()) if p else None
+        except ValueError:
+            return None
+
+    def _sync_scale(self):
+        """Show the preset matching the current box, or Custom."""
+        lab = scales.preset_for(self._half_width())
+        self.scale.set(lab or scales.CUSTOM)
+
+    def choose_scale(self):
+        lab = self.scale.get()
+        if lab == scales.CUSTOM:
+            hw = ScaleDialog(self, self._half_width() or scales.REF_HALF_WIDTH).result
+            if hw is None:
+                self._sync_scale()
+                return
+        else:
+            hw = dict(scales.PRESETS)[lab]
+        self.apply_scale(hw)
+
+    def apply_scale(self, half_width):
+        changed = []
+        for thorn, name, val in scales.parameters(half_width):
+            p = self.model.find(thorn, name)
+            if p is None:
+                continue
+            self.vars[p.key].set(p.normalize(val))
+            self.explicit.add(p.key)
+            changed.append("%s = %s" % (name, val))
+        self._sync_scale()
+        self.status.set("Scale: %s. Set %s" % (scales.describe(half_width), ", ".join(changed[6:])))
+
     # ----------------------------------------------------------- parameters
     def _load_defaults(self):
         for key, var in self.vars.items():
@@ -845,6 +894,7 @@ class App(tk.Tk):
             self.workdir.set(os.path.dirname(os.path.abspath(fn)))
             self.file_label.configure(text=fn)
         self.status.set("Loaded %s" % fn)
+        self._sync_scale()
         if problems and not as_template:
             messagebox.showwarning(APP, "Some lines of %s need attention:\n\n%s" % (
                 os.path.basename(fn), "\n".join(problems[:30])))
@@ -1095,6 +1145,67 @@ class App(tk.Tk):
         if not self._ensure_saved():
             return
         JobDialog(self)
+
+
+class ScaleDialog(tk.Toplevel):
+    """Ask for a custom box size; .result is the half-width in code units, or None."""
+
+    def __init__(self, app, half_width):
+        super().__init__(app)
+        self.title("Custom box size")
+        self.transient(app)
+        self.resizable(False, False)
+        self.result = None
+        f = ttk.Frame(self, padding=12)
+        f.pack(fill="both", expand=True)
+        ttk.Label(f, text="Box half-width (the grid spans −L … +L in x, y and z):").grid(
+            row=0, column=0, columnspan=3, sticky="w")
+        unit = "pc"
+        for u in ("kpc", "Mpc", "Gpc"):
+            if half_width >= scales.UNITS[u]:
+                unit = u
+        self.value = tk.StringVar(value="%.4g" % (half_width / scales.UNITS[unit]))
+        self.unit = tk.StringVar(value=unit)
+        e = ttk.Entry(f, textvariable=self.value, width=14)
+        e.grid(row=1, column=0, sticky="w", pady=6)
+        ttk.Combobox(f, textvariable=self.unit, values=list(scales.UNITS), state="readonly", width=12).grid(
+            row=1, column=1, sticky="w", padx=6)
+        self.info = ttk.Label(f, foreground="#666", wraplength=460, justify="left")
+        self.info.grid(row=2, column=0, columnspan=3, sticky="w")
+        ttk.Label(f, foreground="#666", wraplength=460, justify="left",
+                  text="pc, kpc, Mpc and Gpc follow the example files' convention of %g code units per pc. "
+                       "The perturbations are rescaled from the CMB calibration; there is no measured dT "
+                       "below about 10 Mpc." % scales.CODE_UNITS_PER_PC).grid(
+            row=3, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        b = ttk.Frame(f)
+        b.grid(row=4, column=0, columnspan=3, sticky="e", pady=(10, 0))
+        ttk.Button(b, text="Cancel", command=self.destroy).pack(side="right")
+        ttk.Button(b, text="Apply", command=self.ok).pack(side="right", padx=6)
+        for v in (self.value, self.unit):
+            v.trace_add("write", lambda *a: self._update())
+        self._update()
+        self.bind("<Return>", lambda ev: self.ok())
+        self.bind("<Escape>", lambda ev: self.destroy())
+        e.focus_set()
+        self.grab_set()
+        self.wait_window()
+
+    def _half_width(self):
+        try:
+            hw = float(self.value.get()) * scales.UNITS[self.unit.get()]
+        except (ValueError, KeyError):
+            return None
+        return hw if hw > 0 else None
+
+    def _update(self):
+        hw = self._half_width()
+        self.info.configure(text=scales.describe(hw) if hw else "Enter a positive number.")
+
+    def ok(self):
+        hw = self._half_width()
+        if hw:
+            self.result = hw
+            self.destroy()
 
 
 class JobDialog(tk.Toplevel):
