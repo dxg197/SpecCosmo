@@ -237,13 +237,15 @@ static void output_info(cGH *GH) {
     for (int i = 0; i < n; i++) hv[i] = isgf ? handles[i] : CCTKI_RED_MAX;
     CCTKi_ReduceVarMulti(GH, vi, n, hv, res);
     int width = 14 * n + (n - 1);
-    o1 += snprintf(hdr1 + o1, sizeof hdr1 - o1, " %-*.*s |", width, width, short_name(vi));
+    o1 += snprintf(hdr1 + o1, sizeof hdr1 - (size_t)o1, " %-*.*s |", width, width, short_name(vi));
     for (int i = 0; i < n; i++) {
-      o2 += snprintf(hdr2 + o2, sizeof hdr2 - o2, " %14.14s", isgf ? CCTKi_ReductionName(hv[i]) : "value");
-      o3 += snprintf(row + o3, sizeof row - o3, " %14.8g", res[i]);
+      o2 += snprintf(hdr2 + o2, sizeof hdr2 - (size_t)o2, " %14.14s", isgf ? CCTKi_ReductionName(hv[i]) : "value");
+      o3 += snprintf(row + o3, sizeof row - (size_t)o3, " %14.8g", res[i]);
     }
-    o2 += snprintf(hdr2 + o2, sizeof hdr2 - o2, " |");
-    o3 += snprintf(row + o3, sizeof row - o3, " |");
+    o2 += snprintf(hdr2 + o2, sizeof hdr2 - (size_t)o2, " |");
+    o3 += snprintf(row + o3, sizeof row - (size_t)o3, " |");
+    /* snprintf returns the length it wanted: stop before an offset passes the buffer end */
+    if (o1 >= (int)sizeof hdr1 - 64 || o2 >= (int)sizeof hdr2 - 64 || o3 >= (int)sizeof row - 64) break;
   }
   if (rank == 0) {
     if (lines % 20 == 0) {
@@ -910,8 +912,8 @@ static void output_gw_strain(cGH *GH, double a_today_units, double age) {
     G[c] = CCTK_VarDataPtrI(GH, 0, CCTK_VarIndex(t));
     if (!K[c] || !G[c]) return;
   }
-  const double TrK_avg = analysis_scalar(GH, "mhd_analysis::TrK_avg");
-  const double H = -TrK_avg / 3.0; /* 1/s (code units are seconds) */
+  double H = -analysis_scalar(GH, "mhd_analysis::TrK_avg") / 3.0; /* 1/s (code units are seconds) */
+  MPI_Bcast(&H, 1, MPI_DOUBLE, 0, MPI_COMM_WORLD); /* the early return must agree on every rank */
   if (!(H > 0)) return;
   const int *ash = GH->cctk_ash, *lsh = GH->cctk_lsh, *ng = GH->cctk_nghostzones;
   const size_t npts = (size_t)ash[0] * ash[1] * ash[2];
@@ -1078,8 +1080,9 @@ static int hdf5_due(cGH *GH) {
   /* MHD_Analysis's scalars can differ between processes (README note 2): all follow process 0,
    * since the HDF5 output is collective */
   MPI_Bcast(&x, 1, MPI_DOUBLE, 0, MPI_COMM_WORLD);
-  if (use_time && !(x > 0)) CCTKi_Fatal("IOHDF5::out_when = \"time\" needs a positive time (cctk_time is %g)", x);
-  if (!(isfinite(x) && x > 0))
+  if (use_time) {
+    if (!isfinite(x)) CCTKi_Fatal("IOHDF5::out_when = \"time\" needs a finite time (cctk_time is %g)", x);
+  } else if (!(isfinite(x) && x > 0))
     CCTKi_Fatal("IOHDF5::out_when = \"%s\" needs a positive %s from MHD_Analysis (mhd_analysis::%s is %g)",
                 P_HDF5.out_when, use_age ? "age" : "scale factor", use_age ? "univ_age" : "scale_output", x);
   double prev = hdf5_prev;
@@ -1091,7 +1094,9 @@ static int hdf5_due(cGH *GH) {
       if (isfinite(prev) ? (prev < v && v <= x) : 0) write = 1;
   } else {
     if (!(P_HDF5.out_dlog > 0)) CCTKi_Fatal("IOHDF5::out_when = \"%s\" needs out_at or out_dlog > 0", P_HDF5.out_when);
-    if (isfinite(prev) && floor(log(x) / P_HDF5.out_dlog) != floor(log(prev) / P_HDF5.out_dlog)) write = 1;
+    /* logarithmic spacing needs positive values: with out_when = "time", t = 0 only writes the initial data */
+    if (isfinite(prev) && prev > 0 && x > 0 && floor(log(x) / P_HDF5.out_dlog) != floor(log(prev) / P_HDF5.out_dlog))
+      write = 1;
   }
   if (!isfinite(prev) && GH->cctk_iteration == 0) write = 1; /* the initial data */
   hdf5_prev = x;
@@ -1153,18 +1158,30 @@ static int cp_iteration_of(const char *name) {
   return -1;
 }
 
-static void prune_checkpoints(void) {
+/* Keep the newest checkpoint_keep files at or before the iteration just written (never fewer than
+ * that one). Checkpoints from LATER iterations in the same directory belong to an earlier run that got
+ * further: they would outrank this run's on recovery = "auto", so they are renamed out of the way
+ * (superseded.checkpoint.itN.h5) rather than deleted. */
+static void prune_checkpoints(int current) {
   int keep = P_IO.checkpoint_keep;
-  if (keep < 0 || rank != 0) return;
+  if (rank != 0) return;
+  if (keep == 0) keep = 1;
   DIR *d = opendir(cp_dir);
   if (!d) return;
   int its[4096], n = 0;
   struct dirent *e;
   while ((e = readdir(d)) && n < 4096) {
     int it = cp_iteration_of(e->d_name);
-    if (it >= 0) its[n++] = it;
+    if (it > current && !strstr(e->d_name, ".tmp")) {
+      char from[PATH_MAX + 64], to[PATH_MAX + 96];
+      snprintf(from, sizeof from, "%s/checkpoint.it%d.h5", cp_dir, it);
+      snprintf(to, sizeof to, "%s/superseded.checkpoint.it%d.h5", cp_dir, it);
+      if (rename(from, to) == 0)
+        printf("INFO (IO): checkpoint %s is from a later iteration of an earlier run: renamed to %s\n", from, to);
+    } else if (it >= 0 && !strstr(e->d_name, ".tmp")) its[n++] = it;
   }
   closedir(d);
+  if (keep < 0) return;
   for (int a = 0; a < n; a++)
     for (int b = a + 1; b < n; b++)
       if (its[b] > its[a]) { int t = its[a]; its[a] = its[b]; its[b] = t; }
@@ -1253,7 +1270,7 @@ int CCTKi_Checkpoint(cGH *GH, const char *reason) {
   if (rank == 0) {
     H5Fclose(f);
     rename(tmpfn, fn);
-    prune_checkpoints();
+    prune_checkpoints(GH->cctk_iteration);
   }
   free(glob);
   MPI_Barrier(MPI_COMM_WORLD);

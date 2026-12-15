@@ -128,6 +128,8 @@ if(_want_cuda)
   target_sources(speccosmo_runtime PRIVATE runtime/src/specderiv_cuda.cu)
   # the target exists before CUDA is enabled, so it did not pick up the default
   set_property(TARGET speccosmo_runtime PROPERTY CUDA_ARCHITECTURES ${CMAKE_CUDA_ARCHITECTURES})
+  # no fused multiply-adds, as for the thorns: GPU RK updates round like the CPU's
+  target_compile_options(speccosmo_runtime PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:--fmad=false>)
   set_source_files_properties(runtime/src/specderiv.c runtime/src/gpu.c runtime/src/flesh.c runtime/src/grid.c
                               PROPERTIES COMPILE_DEFINITIONS SPECCOSMO_CUDA)
   target_link_libraries(speccosmo_runtime PUBLIC CUDA::cufft CUDA::cudart)

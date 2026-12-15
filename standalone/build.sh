@@ -62,7 +62,7 @@ fi
 
 echo "SpecCosmo build: type=$type dir=$dir CC=$CC CXX=$CXX FC=$FC"
 cmake -S "$here" -B "$dir" -DCMAKE_BUILD_TYPE="$type" \
-  -DCMAKE_C_COMPILER="$CC" -DCMAKE_CXX_COMPILER="$CXX" -DCMAKE_Fortran_COMPILER="$FC" "${extra[@]}"
+  -DCMAKE_C_COMPILER="$CC" -DCMAKE_CXX_COMPILER="$CXX" -DCMAKE_Fortran_COMPILER="$FC" ${extra[@]+"${extra[@]}"}
 cmake --build "$dir" -j "$jobs"
 if [ -n "$prefix" ]; then
   cmake --install "$dir"
