@@ -288,7 +288,7 @@ ierr = CCTK_Reduce(cctkGH, -1, handle2, 1, CCTK_VARIABLE_REAL, &delta_temp_max, 
 
 	printf("\n Scale Factor = %e \n",scale_factor);
 	printf(" Universe Age = %e \n",utime);
-	printf(" Background Age = %e (age check %+.2e) \n",utime_bg,utime/utime_bg - 1.0);
+	printf(" Background Age = %e (age check %+.2e) \n",utime_bg,utime_bg > 0.0 ? utime/utime_bg - 1.0 : 0.0);
 	printf(" Hubble Parmeter = %e \n",hubble1);
 	printf(" L2Norm B-field Mag= %e \n",bb_mag_max);
 	printf(" L2Norm Velocity Mag= %e \n",vv_mag_max);

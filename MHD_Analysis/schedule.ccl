@@ -3,6 +3,7 @@
 
 STORAGE: output 
 STORAGE: real_time
+STORAGE: transition_state
 STORAGE: analytic
 STORAGE: coordinates
 STORAGE: scale_factor[2]
@@ -87,6 +88,7 @@ schedule Transition AT PRESTEP AFTER (MHD_Analysis_LatestBackground SpecGRMHD_Ra
   READS: SpecGRMHD::calcvars(Everywhere)
   WRITES: SpecGRMHD::evolvevars(Everywhere)
   WRITES: SpecGRMHD::calcvars(Everywhere)
+  WRITES: MHD_Analysis::transition_state(Everywhere)
 } "Calculate New Grid Size"
 
 }

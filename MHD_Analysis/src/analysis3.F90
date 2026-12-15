@@ -550,7 +550,11 @@ subroutine analysis3(CCTK_ARGUMENTS)
        END DO
        univ_age_bg = itime + sum_bg*h_bg/3.0
     END IF
-    age_check = univ_age/univ_age_bg - 1.0
+    IF (univ_age_bg > 0.0) THEN
+       age_check = univ_age/univ_age_bg - 1.0
+    ELSE
+       age_check = 0.0   ! itime = 0 and no expansion yet (flat-space tests)
+    END IF
     
     DO k = kstart, kend
        DO j = jstart, jend
@@ -671,7 +675,11 @@ subroutine analysis3(CCTK_ARGUMENTS)
     END DO
     
     delta = (rho_norm + rho_dark_norm)/2.80114e-27 - 1.0
-    delta_dot = (rho_norm + rho_dark_norm - rho_norm_p - rho_dark_norm_p)/(2.80114e-27 * (univ_age-univ_age_p)) + 6.68231e-18
+    IF (univ_age > univ_age_p) THEN
+       delta_dot = (rho_norm + rho_dark_norm - rho_norm_p - rho_dark_norm_p)/(2.80114e-27 * (univ_age-univ_age_p)) + 6.68231e-18
+    ELSE
+       delta_dot = 6.68231e-18   ! no age increment (iteration 0): no density-rate term
+    END IF
     
     HH_true = 3.085678e19*(HH_avg + (delta_dot/(3.0*(1.0+delta))))
     

@@ -45,9 +45,9 @@ void Add_Velocity(CCTK_ARGUMENTS, CCTK_REAL vv_add, CCTK_REAL aa_norm, CCTK_INT 
    Each step injects the share of the window, in ln a, that it covered, so the total velocity added
    is maxvel_X however many steps land in the window. The full maxvel_X used to be added at every
    right-hand-side evaluation inside the window (30 times at EW, 6 or 12 at QCD in the historic 64^3
-   runs), so the total depended on the step size. After a restart inside a window the window end is
-   recomputed and the step that straddles the restart is not injected. */
-static CCTK_REAL a_last = -1.0, EW_final = 0.0, QCD_final = 0.0;
+   runs), so the total depended on the step size. The scale factor of the last injection and the
+   window ends are grid scalars (transition_state), so a run restarted from a checkpoint continues
+   the same sequence; 0 means not set yet (storage starts zeroed). */
 
 void Transition(CCTK_ARGUMENTS)
 {
@@ -56,6 +56,7 @@ void Transition(CCTK_ARGUMENTS)
 
 if (calc_transition) {
 
+    CCTK_REAL *const a_last = trans_a_last, *const EW_final = trans_EW_final, *const QCD_final = trans_QCD_final;
     CCTK_INT handle,ierr;
     CCTK_REAL aa_norm, scale_factor, Hubble, time, share;
 
@@ -73,30 +74,30 @@ if (calc_transition) {
 		aa_norm = 1.0;
 	}
 
-	if (a_last <= 0.0 || a_last > scale_factor) a_last = scale_factor; /* first call or restart */
+	if (*a_last <= 0.0 || *a_last > scale_factor) *a_last = scale_factor; /* first call or restart */
 
 	if ((scale_factor >= EW_scale) && (time < 1.0)) {
-		if (EW_final == 0.0) EW_final = EW_scale*pow((time + trans_time_EW/Hubble)/time,0.5);
+		if (*EW_final == 0.0) *EW_final = EW_scale*pow((time + trans_time_EW/Hubble)/time,0.5);
 		if (CCTK_Equals(Biermann_mode,"none")) {
 			ierr = CCTK_ParameterSet("Biermann_mode", "SpecGRMHD", "EW");
 		}
-		share = window_share(a_last, scale_factor, EW_scale, EW_final);
+		share = window_share(*a_last, scale_factor, EW_scale, *EW_final);
 		if (share > 0.0) {
 			Add_Velocity(CCTK_PASS_CTOC, maxvel_EW*share, aa_norm, 1111);
-			printf("EW Transition: %.4f of the injection (a = %.6e, window %.6e - %.6e)\n", share, scale_factor, EW_scale, EW_final);
+			printf("EW Transition: %.4f of the injection (a = %.6e, window %.6e - %.6e)\n", share, scale_factor, EW_scale, *EW_final);
 		}
 	}
 
 	if ((scale_factor >= QCD_scale) && (time < 1.0)) {
-		if (QCD_final == 0.0) QCD_final = QCD_scale*pow((time + trans_time_QCD/Hubble)/time,0.5);
+		if (*QCD_final == 0.0) *QCD_final = QCD_scale*pow((time + trans_time_QCD/Hubble)/time,0.5);
 		if (CCTK_Equals(Biermann_mode,"none") || CCTK_Equals(Biermann_mode,"EW")) {
 			ierr = CCTK_ParameterSet("Biermann_mode", "SpecGRMHD", "QCD");
 			ierr = CCTK_ParameterSet("eps_cof", "mhd_init", "30.875");
 		}
-		share = window_share(a_last, scale_factor, QCD_scale, QCD_final);
+		share = window_share(*a_last, scale_factor, QCD_scale, *QCD_final);
 		if (share > 0.0) {
 			Add_Velocity(CCTK_PASS_CTOC, maxvel_QCD*share, aa_norm, 292929);
-			printf("QCD Transition: %.4f of the injection (a = %.6e, window %.6e - %.6e)\n", share, scale_factor, QCD_scale, QCD_final);
+			printf("QCD Transition: %.4f of the injection (a = %.6e, window %.6e - %.6e)\n", share, scale_factor, QCD_scale, *QCD_final);
 		}
 	}
 
@@ -107,7 +108,7 @@ if (calc_transition) {
 		printf("Primoridal Nucleosynthesis \n");
 	}
 
-	a_last = scale_factor;
+	*a_last = scale_factor;
 }
 
 }
@@ -290,9 +291,9 @@ void Add_Velocity(CCTK_ARGUMENTS, CCTK_REAL vv_add, CCTK_REAL aa_norm, CCTK_INT 
     
     }
     	
-        shift[1] = betax[index];
-        shift[2] = betay[index];
-        shift[3] = betaz[index];
+        shift[1] = betax_p[index]; /* time level 1, like alpha_p: level 0 is two steps old at PRESTEP */
+        shift[2] = betay_p[index];
+        shift[3] = betaz_p[index];
 			
 		conf = exp(4.0*phi[index]);
   	        
