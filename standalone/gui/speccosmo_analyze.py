@@ -199,7 +199,7 @@ def summary(rundir, outdir):
                 m = STEP_LINE.match(line)
                 if m:
                     res["iteration"] = int(m.group(1))
-                elif "NaN in" in line or "NaNChecker:" in line:
+                elif "NaN in" in line or re.search(r"NaNChecker(:(?!:)| stopped)", line):
                     res["nan_warnings"] += 1
                 elif line.startswith(" Scale Factor ="):
                     block = [line.strip()]
