@@ -118,6 +118,13 @@ foreach(t ${SPECCOSMO_THORNS})
   endforeach()
   list(APPEND files ${GEN}/${t}/cctki_bindings_${t}.c)
   add_library(thorn_${t} OBJECT ${files})
+  if(t STREQUAL "SpecGRMHD" AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    # GCC's -O2/-O3 passes take over 20 minutes and more than 2.5 GB of memory on this file (one
+    # very large function), enough to get a build killed on a cluster login node. -O1 compiles it
+    # in a second. Clang has no such problem.
+    set_source_files_properties(${SPECCOSMO_THORN_DIR}/SpecGRMHD/src/SpecDeriv_Tensor2_4D.c
+                                PROPERTIES COMPILE_OPTIONS "-O1")
+  endif()
   target_include_directories(thorn_${t} PRIVATE
     ${GEN}/${t}/include ${SPECCOSMO_THORN_DIR}/${t}/src ${CMAKE_SOURCE_DIR}/runtime/include
     ${GEN}/common ${FFTW_INCLUDE_DIR} ${HDF5_C_INCLUDE_DIRS})

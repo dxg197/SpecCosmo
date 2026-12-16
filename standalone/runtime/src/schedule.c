@@ -4,6 +4,7 @@
 #include <string.h>
 #include <strings.h>
 #include <ctype.h>
+#include <math.h>
 #include <mpi.h>
 
 #include "cctki_runtime.h"
@@ -202,6 +203,33 @@ static int var_true(const char *name) {
 
 static void traverse_container(container *c, cGH *GH);
 
+/* SPECCOSMO_NANCHECK=1: after every scheduled routine, look for NaN/Inf in every real variable with
+ * storage and report each variable the first time it turns non-finite, naming the routine that did it.
+ * A debugging aid: it scans all of memory after every routine, so it is slow. */
+static unsigned char *nan_seen = NULL;
+
+static void nan_check(const sitem *it, cGH *GH) {
+  if (!nan_seen) nan_seen = calloc((size_t)CCTKi_nvars + 1, 1);
+  int rank = 0;
+  MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+  for (int vi = 0; vi < CCTKi_nvars; vi++) {
+    if (nan_seen[vi]) continue;
+    const cctki_group *G = &CCTKi_groups[CCTKi_vars[vi].gid];
+    if (G->vartype != CCTK_VARIABLE_REAL || G->ntl_active < 1) continue;
+    const CCTK_REAL *d = (const CCTK_REAL *)CCTKi_VarPtr(vi, 0);
+    if (!d) continue;
+    size_t n = G->nelems, bad = 0, first = 0;
+    for (size_t i = 0; i < n; i++)
+      if (!isfinite(d[i])) { if (!bad) first = i; bad++; }
+    if (bad) {
+      nan_seen[vi] = 1;
+      fprintf(stderr, "[nancheck rank %d it=%d] %s became non-finite (%zu of %zu points, first at %zu = %g) after %s::%s in %s\n",
+              rank, GH->cctk_iteration, CCTKi_vars[vi].fullname, bad, n, first, d[first], it->thorn, it->name, it->where);
+      fflush(stderr);
+    }
+  }
+}
+
 static void run_item(sitem *it, cGH *GH) {
   if (it->is_group) {
     char key[256];
@@ -232,6 +260,9 @@ static void run_item(sitem *it, cGH *GH) {
   if (nsync) CCTKi_SyncGroups(GH, nsync, it->sync);
   it->time += CCTKi_WallTime() - t0;
   it->calls++;
+  static int nancheck = -1;
+  if (nancheck < 0) nancheck = getenv("SPECCOSMO_NANCHECK") && strcmp(getenv("SPECCOSMO_NANCHECK"), "0");
+  if (nancheck && it->func) nan_check(it, GH);
 }
 
 static void traverse_container(container *c, cGH *GH) {
