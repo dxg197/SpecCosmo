@@ -49,7 +49,7 @@ CCTK_REAL temp_pert "rms fractional temperature perturbation (spectral initial d
  0:* :: "Positive"
 } 1.0e-5
 
-CCTK_REAL ts_ratio "tensor/scalar ratio"
+CCTK_REAL ts_ratio "rms tensor/scalar amplitude ratio: rms h_plus = rms h_cross = ts_ratio*rho_pert (frw_linear)"
 {
  0:* :: "Positive"
 } 0.01

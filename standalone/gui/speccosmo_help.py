@@ -91,7 +91,7 @@ half-widths (the pc box spans -1 ... +1 pc). "Custom box size" takes any half-wi
 Any parameter can still be edited on the tabs afterwards. \
 rho_pert, rho_dark_pert, temp_pert, maxvel_EW, maxvel_QCD and maxbb are rms amplitudes (fractional \
 perturbation, rms speed, rms field), so the same values give the same perturbation strength at \
-every resolution. The tensor (GW) amplitude of each mode is rho_pert x ts_ratio.
+every resolution. ts_ratio is the rms tensor/scalar amplitude ratio: rms h+ = rms hx = ts_ratio x rho_pert.
 
 2. Edit the parameters.
    The tabs group them: Grid & Time, Initial Data, Evolution, Time Integration, Analysis, Output, \

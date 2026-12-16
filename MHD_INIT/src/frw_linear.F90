@@ -25,6 +25,7 @@ contains
     CCTK_REAL plus, plusdot, cross, crossdot, HH_geo, phi0(48), conv, fct, rand, rand1, rand2
     CCTK_REAL wcx, wcy, wcz, w0, pert(3,3), hhdot(3,3), Amp0,rho_d0,rad0, temp0 
     CCTK_REAL bb3(3), eps, beta(3), shift2, rho_c, rho_0, BB_0, pp_0, rho_tot, golden
+    CCTK_REAL tnorm
     CCTK_REAL, intent(in) :: xx(3), time, lx, ly, lz, phase(48)
     CCTK_REAL, intent(out) :: g(3,3), kk(3,3)
     integer l,m,n,q, ierr, zero, freq_total, seed(8),seed1,seed2
@@ -87,6 +88,18 @@ contains
     	freq_total = freq_total + n
     
     end do
+    
+    ! rms normalisation (Dec 2026), as for the scalars in spec_init.F90: each polarisation
+    ! (plus, cross) is 3 planes x freq_max modes of amplitude A*(k w/H)**tensor_spec, so with
+    ! A = rho_pert*ts_ratio/sqrt(1.5*sum a_k^2) the rms of h_plus and of h_cross is
+    ! ts_ratio*rho_pert at every resolution: ts_ratio is the rms tensor/scalar amplitude ratio.
+    ! (Before, A = rho_pert*ts_ratio for every mode, so the tensor rms grew as sqrt(freq_max).)
+    tnorm = 0.0
+    do n = 1, freq_max
+    	tnorm = tnorm + (n*(wcx+wcy+wcz)/(3.0*HH_geo))**(2.0*tensor_spec)
+    end do
+    tnorm = sqrt(1.5*tnorm)
+    if (tnorm <= 0.0) tnorm = 1.0
     
     if (random.ne.0) then
     
@@ -189,7 +202,7 @@ contains
     	w0 = n*wcz
         rand1 = coord_rand(xx(1), lx, cctk_delta_space(1))
         rand2 = coord_rand(xx(2), ly, cctk_delta_space(2))
-        Amp0 = rho_pert*ts_ratio*(w0/HH_geo)**tensor_spec
+        Amp0 = rho_pert*ts_ratio*(w0/HH_geo)**tensor_spec/tnorm
         
         phi0(43) = (w0*(xx(3)+lz*(phase(43)+rand1+rand2-1.5)))*Meter + golden*(n-1)
     	phi0(44) = (w0*(xx(3)+lz*(phase(44)+rand1+rand2-1.5)))*Meter + golden*(n-1)
@@ -220,7 +233,7 @@ contains
         w0 = n*wcy
         rand1 = coord_rand(xx(1), lx, cctk_delta_space(1))
         rand2 = coord_rand(xx(3), lz, cctk_delta_space(3))
-        Amp0 = rho_pert*ts_ratio*(w0/HH_geo)**tensor_spec
+        Amp0 = rho_pert*ts_ratio*(w0/HH_geo)**tensor_spec/tnorm
 
         phi0(45) = (w0*(xx(2)+ly*(phase(45)+rand1+rand2-1.5)))*Meter + golden*(n-1)
     	phi0(46) = (w0*(xx(2)+ly*(phase(46)+rand1+rand2-1.5)))*Meter + golden*(n-1)
@@ -251,7 +264,7 @@ contains
         w0 = n*wcx
         rand1 = coord_rand(xx(2), ly, cctk_delta_space(2))
         rand2 = coord_rand(xx(3), lz, cctk_delta_space(3))
-        Amp0 = rho_pert*ts_ratio*(w0/HH_geo)**tensor_spec
+        Amp0 = rho_pert*ts_ratio*(w0/HH_geo)**tensor_spec/tnorm
 
         phi0(47) = (w0*(xx(1)+lx*(phase(47)+rand1+rand2-1.5)))*Meter + golden*(n-1)
     	phi0(48) = (w0*(xx(1)+lx*(phase(48)+rand1+rand2-1.5)))*Meter + golden*(n-1)
