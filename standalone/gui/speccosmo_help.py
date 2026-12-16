@@ -90,8 +90,14 @@ Any parameter can still be edited on the tabs afterwards.
 2. Edit the parameters.
    The tabs group them: Grid & Time, Initial Data, Evolution, Time Integration, Analysis, Output, \
 Other. Hover over a name for its description and allowed values; double-click a name to open it \
-in this guide. Names in blue differ from the code's built-in default. "Search parameters" filters \
-all tabs. "Validate" checks every value against its allowed range.
+in this guide. Names in blue differ from the code's built-in default; right-click a name to reset \
+it ("Reset to default"), and File > Revert to saved discards every change since the last save. \
+"Search parameters" filters all tabs and shows the number of matches on each tab. "Validate" checks \
+every value against its allowed range.
+   The tabs leave out parameters that have no effect in this version or that the app sets itself \
+(MoL's step counts follow the chosen ODE method), and the choice lists offer only options that run. \
+A parameter file that sets any of these still keeps them; options the app does not offer are kept \
+with a warning.
 
 3. Save and run.
    Save writes a normal text parameter file. On the Run tab choose the number of MPI processes \

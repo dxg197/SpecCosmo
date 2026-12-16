@@ -464,7 +464,8 @@ class App(tk.Tk):
         self.vars = {}           # key -> tk.StringVar
         self.widgets = {}        # key -> (row frame, label)
         self.explicit = set()    # keys explicitly present in the par file / edited
-        self.extra_lines = []    # unknown/ignored assignments preserved verbatim
+        self.extra_lines = []    # assignments for thorns the standalone build does not need, verbatim
+        self.unknown_lines = []  # parameters this version does not have, kept verbatim (the simulator ignores them)
         self.par_path = None
         self.proc = None
         self.q = queue.Queue()
@@ -504,6 +505,7 @@ class App(tk.Tk):
         fm.add_command(label="Open parameter file…", command=self.open_par, accelerator="Ctrl+O")
         fm.add_command(label="Save parameter file", command=self.save_par, accelerator="Ctrl+S")
         fm.add_command(label="Save parameter file as…", command=self.save_par_as)
+        fm.add_command(label="Revert to saved", command=self.revert_to_saved)
         fm.add_separator()
         fm.add_command(label="Export cluster job script…", command=self.export_job)
         fm.add_separator()
@@ -519,7 +521,7 @@ class App(tk.Tk):
             APP, "SpecCosmo — spectral GRMHD simulations of the early universe.\n\n"
                  "Hover over a parameter name to see its description and allowed values; "
                  "double-click it for the full entry in the guide. "
-                 "Blue names differ from the code default."))
+                 "Blue names differ from the code default; right-click a name to reset it."))
         menubar.add_cascade(label="Help", menu=hm)
         self.config(menu=menubar)
         self.bind_all("<F1>", lambda e: self.show_help())
@@ -588,6 +590,32 @@ class App(tk.Tk):
                     r = self._param_row(f, r, p)
         f.columnconfigure(1, weight=1)
 
+    def _param_menu(self, event, p):
+        m = tk.Menu(self, tearoff=0)
+        default = p.normalize(p.default)
+        m.add_command(label="Reset to default (%s)" % (default if len(default) < 40 else default[:37] + "…"),
+                      command=lambda: self.reset_param(p),
+                      state="normal" if self.vars[p.key].get() != default else "disabled")
+        m.add_command(label="Help for %s" % p.name, command=lambda: self.show_help(param_key=p.key))
+        try:
+            m.tk_popup(event.x_root, event.y_root)
+        finally:
+            m.grab_release()
+
+    def reset_param(self, p):
+        self.vars[p.key].set(p.normalize(p.default))
+        self.explicit.discard(p.key)  # no longer written to the .par file
+        self._style_label(p)
+        self.status.set("%s reset to its default, %s" % (p.key, p.normalize(p.default)))
+
+    def revert_to_saved(self):
+        if not self.par_path or not os.path.exists(self.par_path):
+            messagebox.showinfo(APP, "This parameter set has not been saved to a file yet.")
+            return
+        if messagebox.askyesno(APP, "Discard all changes since %s was last saved?" % os.path.basename(self.par_path)):
+            self.load_par(self.par_path)
+            self.status.set("Reverted to %s" % self.par_path)
+
     def _hidden_param(self, p):
         """A parameter kept off the tabs: its value is still loaded, written and auto-set."""
         var = tk.StringVar(value=p.normalize(p.default))
@@ -608,6 +636,8 @@ class App(tk.Tk):
             tip += "\n(accepted for compatibility; no effect in this standalone build)"
         Tooltip(label, tip)
         label.bind("<Double-Button-1>", lambda e, p=p: self.show_help(param_key=p.key))
+        for ev in ("<Button-3>", "<Button-2>", "<Control-Button-1>"):  # right-click on every platform
+            label.bind(ev, lambda e, p=p: self._param_menu(e, p))
         if p.type == "BOOLEAN":
             w = ttk.Checkbutton(f, variable=var, onvalue="yes", offvalue="no")
         elif p.type == "KEYWORD":
@@ -1145,6 +1175,7 @@ class App(tk.Tk):
             var.set(p.normalize(p.default))
         self.explicit = set()
         self.extra_lines = []
+        self.unknown_lines = []
         for key in self.vars:
             self._style_label(self.model.params[key.lower()])
 
@@ -1184,7 +1215,9 @@ class App(tk.Tk):
                 if thorn.lower() in IGNORED_THORNS:
                     self.extra_lines.append(raw)
                 else:
-                    problems.append("line %d: unknown parameter %s::%s (will be dropped)" % (line, thorn, name))
+                    self.unknown_lines.append(raw)
+                    problems.append("line %d: %s::%s is not a parameter of this version (kept as written; the "
+                                    "simulator ignores it)" % (line, thorn, name))
                 continue
             self.vars[p.key].set(p.normalize(val))
             self.explicit.add(p.key)
@@ -1234,6 +1267,10 @@ class App(tk.Tk):
         if self.extra_lines:
             lines.append("# --- accepted for Cactus compatibility (no effect) ---")
             lines += self.extra_lines
+            lines.append("")
+        if self.unknown_lines:
+            lines.append("# --- not parameters of this version: kept as written, ignored by the simulator ---")
+            lines += self.unknown_lines
             lines.append("")
         return "\n".join(lines)
 
