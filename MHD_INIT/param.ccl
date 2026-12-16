@@ -34,17 +34,17 @@ CCTK_REAL icrossB "initial cross gravity wave amplitude"
  0:* :: "Positive"
 } 0.0
 
-CCTK_REAL rho_pert "magnetude of density perturbations"
+CCTK_REAL rho_pert "rms fractional density perturbation (spectral initial data; the same rms at every resolution)"
 {
  0:* :: "Positive"
 } 1.0e-5
 
-CCTK_REAL rho_dark_pert "magnetude of dark matter density perturbations"
+CCTK_REAL rho_dark_pert "rms fractional dark matter density perturbation (spectral initial data)"
 {
  0:* :: "Positive"
 } 1.0e-5
 
-CCTK_REAL temp_pert "magnetude of temperature perturbations"
+CCTK_REAL temp_pert "rms fractional temperature perturbation (spectral initial data)"
 {
  0:* :: "Positive"
 } 1.0e-5
@@ -230,22 +230,22 @@ CCTK_REAL itime "initial time in seconds"
  0:* :: "Positive"
 } 0.0
 
-CCTK_REAL maxvel "amplitude of maximum initial velocity"
+CCTK_REAL maxvel "rms speed |u| of the initial velocity field (spectral initial data); peak value for the shock tubes and other tests"
 {
  0.0:* :: "Positive"
 } 0.0
 
-CCTK_REAL maxvel_EW "amplitude of maximum initial velocity for EW Phase Transition"
+CCTK_REAL maxvel_EW "rms speed |u| added by the EW phase transition"
 {
  0.0:* :: "Positive"
 } 0.0
 
-CCTK_REAL maxvel_QCD "amplitude of maximum initial velocity for QCD Phase Transition"
+CCTK_REAL maxvel_QCD "rms speed |u| added by the QCD phase transition"
 {
  0.0:* :: "Positive"
 } 0.0
 
-CCTK_REAL maxbb "amplitude of maximum initial random B-field"
+CCTK_REAL maxbb "rms |B| (Gauss) of the initial seed magnetic field (spectral initial data)"
 {
  0.0:* :: "Positive"
 } 0.0

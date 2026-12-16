@@ -143,16 +143,29 @@ contains
     maxk2 = 0.0
     maxk3 = 0.0
     
-    do kx = 0, freq_max
-    	
-    	maxk1 = maxk1 + SQRT(2.0)*(kx*(wcx+wcy+wcz)/(3.0*HH_geo))**scalar_spec
-    		
-    	maxk2 = maxk2 + SQRT(2.0)*(kx*(wcx+wcy+wcz)/(3.0*HH_geo))**vector_spec
-    		
-    	maxk3 = maxk3 + SQRT(2.0)*(kx*(wcx+wcy+wcz)/(3.0*HH_geo))**velocity_spec
-    
+    ! rms normalisation (Dec 2026): rho_pert, rho_dark_pert and temp_pert are the rms fractional
+    ! perturbations, maxvel the rms speed |u| and maxbb the rms |B| (Gauss), at every resolution.
+    ! A scalar is 3 planes x freq_max cosine modes of amplitude A*(k w/H)**spec, rms
+    ! A*sqrt(1.5*sum a_k^2); a vector has 3 such components, rms |V| = A*sqrt(4.5*sum a_k^2).
+    ! (Before, the amplitudes were divided by sqrt(2)*sum a_k, the peak, so the rms fell as
+    ! freq_max = N/4 grew: scalars as sqrt(freq_max)/(freq_max+1), velocity heating as 1/freq_max.)
+    do kx = 1, freq_max
+
+    	maxk1 = maxk1 + (kx*(wcx+wcy+wcz)/(3.0*HH_geo))**(2.0*scalar_spec)
+
+    	maxk2 = maxk2 + (kx*(wcx+wcy+wcz)/(3.0*HH_geo))**(2.0*vector_spec)
+
+    	maxk3 = maxk3 + (kx*(wcx+wcy+wcz)/(3.0*HH_geo))**(2.0*velocity_spec)
+
     end do
-    
+
+    maxk1 = SQRT(1.5*maxk1)
+    maxk2 = SQRT(4.5*maxk2)
+    maxk3 = SQRT(4.5*maxk3)
+    if (maxk1 <= 0.0) maxk1 = 1.0
+    if (maxk2 <= 0.0) maxk2 = 1.0
+    if (maxk3 <= 0.0) maxk3 = 1.0
+
     mass = rho_pert*irho*Density/maxk1
     mass_d = rho_dark_pert*irho_dark*Density/maxk1
     temp_p = temp_pert*temp0/maxk1

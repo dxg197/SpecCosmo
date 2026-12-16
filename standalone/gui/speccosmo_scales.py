@@ -20,8 +20,9 @@ There is no direct dT measurement below about 10 Mpc; the smaller scales are ext
 """
 
 REF_HALF_WIDTH = 1.8e11      # code units, the CMB box
-REF_AMPLITUDE = 1.88e-12     # rho_pert = rho_dark_pert = temp_pert at the CMB box
-REF_TS_RATIO = 0.1
+REF_AMPLITUDE = 5.116712e-13 # rho_pert = rho_dark_pert = temp_pert (rms) at the CMB box
+                             # (1.88e-12 before the Dec 2026 rms normalisation, x0.2721655)
+REF_TS_RATIO = 0.3674235       # tensor amplitude per mode rho_pert*ts_ratio = 1.88e-13, as before
 N_S = 0.9649                 # Planck 2018 scalar spectral index
 N_B = 2.0                    # causal magnetic spectral index (P_B ~ k^n_B above the correlation length)
 CODE_UNITS_PER_PC = 6.2      # convention of the example files (the "_PC" box has half-width 6.2)
@@ -30,8 +31,8 @@ FIXED = [  # (thorn, parameter, value): the same at every scale
     ("MHD_INIT", "irho", "6.43228e18"),
     ("MHD_INIT", "irho_dark", "3.46860e19"),
     ("MHD_INIT", "cosmo_constant", "9.78738e-36"),
-    ("MHD_INIT", "maxvel_EW", "8.18e-3"),
-    ("MHD_INIT", "maxvel_QCD", "8.09e-6"),
+    ("MHD_INIT", "maxvel_EW", "4.338100e-3"),
+    ("MHD_INIT", "maxvel_QCD", "4.290370e-6"),
 ]
 
 PRESETS = [  # (label, half-width in code units)
@@ -71,13 +72,13 @@ def parameters(half_width, n_s=N_S, maxbb=None, maxbb_half_width=None):
     if not half_width > 0:
         raise ValueError("the box half-width must be positive")
     f = tilt_factor(half_width, n_s)
-    amp = _fmt(REF_AMPLITUDE * f)
+    amp = "%.7g" % (REF_AMPLITUDE * f)  # 7 digits: GW diagnostics react to 1e-5 changes
     out = []
     for axis in "xyz":
         out.append(("CartGrid3D", axis + "min", _fmt(-half_width)))
         out.append(("CartGrid3D", axis + "max", _fmt(half_width)))
     out += [("MHD_INIT", n, amp) for n in ("rho_pert", "rho_dark_pert", "temp_pert")]
-    out.append(("MHD_INIT", "ts_ratio", _fmt(REF_TS_RATIO / f)))
+    out.append(("MHD_INIT", "ts_ratio", "%.7g" % (REF_TS_RATIO / f)))
     if maxbb is not None and maxbb_half_width and maxbb_half_width > 0:
         out.append(("MHD_INIT", "maxbb", "%.6g" % maxbb_for(half_width, maxbb, maxbb_half_width)))  # 6 digits: no drift when switching back and forth
     out += FIXED

@@ -57,6 +57,10 @@ mol::big_AB_steps                            = "yes"
 mol::limit_AB_steps                          = "yes"
 mol::disable_prolongation                    = "no"
 
+# rms normalisation (Dec 2026): rho_pert, rho_dark_pert, temp_pert are rms fractional
+# perturbations and maxvel_EW/QCD rms speeds, the same at every resolution. Values converted
+# exactly (7 digits) from the old peak normalisation at 128^3 (scalars x0.1484539, velocities x0.265165);
+# rho_pert is 0 here (no scalar or tensor modes), so ts_ratio is unchanged.
 mhd_init::initial_data                       = "frw_linear"      
 mhd_init::initial_gauge                      = "scale"    
 mhd_init::gauge_condition                    = "none"                      
@@ -72,8 +76,8 @@ mhd_init::itime                              = 3.884e-12 #4.42e-12 #3.884e-12
 mhd_init::irho_dark                          = 3.62401e19 #3.59004e19    
 mhd_init::irad                               = 2.9643456281158e31 #2.9643456311389e31  
 mhd_init::maxvel                             = 0.0    
-mhd_init::maxvel_EW                          = 4.61e-3 #2.00e-3 #1.80e-2 #1.05e-2           
-mhd_init::maxvel_QCD                         = 4.61e-6 #2.00e-6 #1.80e-5 #1.05e-5    
+mhd_init::maxvel_EW                          = 0.001222411 #4.61e-3 #2.00e-3 #1.80e-2 #1.05e-2
+mhd_init::maxvel_QCD                         = 1.222411e-06 #4.61e-6 #2.00e-6 #1.80e-5 #1.05e-5
 mhd_init::stdv                               = 0.0
 mhd_init::random                             = "no" 
 mhd_init::ts_ratio                           = 0.1

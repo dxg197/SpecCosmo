@@ -62,6 +62,10 @@ mol::disable_prolongation                    = "no"
 # dT/T = 4.0e-5 at the radiation-to-matter transition (data_out_scale, age ~357,000 yr;
 # Barrera et al. 2023, sec. 6), with the scalar, EW and QCD contributions balanced
 # (each ~1.9e-5 alone). 32^3 result: dT/T = 3.96e-5. Old values are kept in comments.
+# rms normalisation (Dec 2026): rho_pert, rho_dark_pert, temp_pert are rms fractional
+# perturbations and maxvel_EW/QCD rms speeds, the same at every resolution. Values converted
+# exactly (7 digits) from the old peak normalisation at 32^3 (scalars x0.2721655, velocities x0.5303301);
+# ts_ratio x3.674235 keeps the tensor (GW) amplitude rho_pert*ts_ratio unchanged.
 mhd_init::initial_data                       = "frw_linear"      
 mhd_init::initial_gauge                      = "scale"    
 mhd_init::gauge_condition                    = "none"                      
@@ -77,14 +81,14 @@ mhd_init::itime                              = 3.884e-12 #4.42e-12 #3.884e-12
 mhd_init::irho_dark                          = 3.46860e19 # Planck 2018 #3.62401e19 #3.59004e19    
 mhd_init::irad                               = 2.9643456281158e31 #2.9643456311389e31  
 mhd_init::maxvel                             = 0.0    
-mhd_init::maxvel_EW                          = 8.18e-3 #3.5e-3 #2.00e-3 #1.80e-2 #1.05e-2           
-mhd_init::maxvel_QCD                         = 8.09e-6 #3.5e-6 #2.00e-6 #1.80e-5 #1.05e-5    
+mhd_init::maxvel_EW                          = 0.0043381 #8.18e-3 #3.5e-3 #2.00e-3 #1.80e-2 #1.05e-2
+mhd_init::maxvel_QCD                         = 4.29037e-06 #8.09e-6 #3.5e-6 #2.00e-6 #1.80e-5 #1.05e-5
 mhd_init::stdv                               = 0.0
 mhd_init::random                             = "no" 
-mhd_init::ts_ratio                           = 0.1
-mhd_init::rho_pert                           = 1.88e-12 #6.0e-12 #1.40e-8 #1.62e-8                  
-mhd_init::rho_dark_pert                      = 1.88e-12 #6.0e-12 #1.40e-8 #1.62e-8  
-mhd_init::temp_pert                          = 1.88e-12 #6.0e-12 #1.40e-8 #1.62e-8    
+mhd_init::ts_ratio                           = 0.3674235 #0.1
+mhd_init::rho_pert                           = 5.116712e-13 #1.88e-12 #6.0e-12 #1.40e-8 #1.62e-8
+mhd_init::rho_dark_pert                      = 5.116712e-13 #1.88e-12 #6.0e-12 #1.40e-8 #1.62e-8
+mhd_init::temp_pert                          = 5.116712e-13 #1.88e-12 #6.0e-12 #1.40e-8 #1.62e-8
 mhd_init::pAmp                               = 1.0
 mhd_init::cosmo_constant                     = 9.78738e-36 # Planck 2018 #9.9366e-36  
 mhd_init::scalar_spec                        = 0.0

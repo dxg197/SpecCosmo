@@ -188,10 +188,16 @@ void Add_Velocity(CCTK_ARGUMENTS, CCTK_REAL vv_add, CCTK_REAL aa_norm, CCTK_INT 
     
     golden = 2.39996;
     
+    /* rms normalisation (Dec 2026): vv_add is the rms speed |u| of the added field at every
+       resolution. Each component is 3 planes x freq_max cosine modes of amplitude vel*a_k, so
+       rms |u| = vel*sqrt(4.5*sum a_k^2). (Before, vel = vv_add/(sqrt(2)*sum a_k), the peak, so
+       the kinetic energy fell as 1/freq_max = 4/N.) */
     for (kx = 1; kx <= freq_max; kx++) {
-    	maxk3 += sqrt(2.0)*pow((kx*(wcx+wcy+wcz)/(3.0*HH_geo)),velocity_spec);
+    	maxk3 += pow((kx*(wcx+wcy+wcz)/(3.0*HH_geo)),2.0*velocity_spec);
     }
-    
+    maxk3 = sqrt(4.5*maxk3);
+    if (maxk3 <= 0.0) maxk3 = 1.0;
+
     vel = vv_add/maxk3;
     
    for(m = 0; m < 10; m++) {

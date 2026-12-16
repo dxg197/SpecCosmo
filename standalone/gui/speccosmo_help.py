@@ -88,7 +88,10 @@ tensors flat, and the EW/QCD velocities and the background stay the same. A seed
 P_B ~ k^2: switching scale multiplies it by (L_old/L_new)^2.5, e.g. 1.0 at the CMB scale becomes \
 1.4e11 at the Mpc scale. Mpc, kpc and pc are \
 half-widths (the pc box spans -1 ... +1 pc). "Custom box size" takes any half-width. These smaller scales are extrapolations: dT is only measured above about 10 Mpc. \
-Any parameter can still be edited on the tabs afterwards.
+Any parameter can still be edited on the tabs afterwards. \
+rho_pert, rho_dark_pert, temp_pert, maxvel_EW, maxvel_QCD and maxbb are rms amplitudes (fractional \
+perturbation, rms speed, rms field), so the same values give the same perturbation strength at \
+every resolution. The tensor (GW) amplitude of each mode is rho_pert x ts_ratio.
 
 2. Edit the parameters.
    The tabs group them: Grid & Time, Initial Data, Evolution, Time Integration, Analysis, Output, \
