@@ -425,6 +425,7 @@ class App(tk.Tk):
         self.workdir = tk.StringVar(value=os.getcwd())
         self.status = tk.StringVar(value="")
         self.tab_of = {}         # parameter key -> its tab (ScrollFrame)
+        self.tab_title = {}      # parameter tab -> its plain title (a search adds match counts)
         self.compat_only = COMPAT_ONLY
         self.filter = tk.StringVar()
         self.scale = tk.StringVar(value=scales.PRESETS[0][0])
@@ -515,6 +516,7 @@ class App(tk.Tk):
     def _build_param_tab(self, title, thorns, intro):
         sf = ScrollFrame(self.nb)
         self.nb.add(sf, text=title)
+        self.tab_title[sf] = title
         for t in thorns:
             for p in self.model.by_thorn.get(t, []):
                 self.tab_of[p.key] = sf
@@ -602,14 +604,38 @@ class App(tk.Tk):
 
     def _apply_filter(self):
         q = self.filter.get().strip().lower()
+        hits = dict.fromkeys(self.tab_title, 0)
         for key, (label, w, extra, r, f) in self.widgets.items():
             p = self.model.params[key.lower()]
             show = not q or q in key.lower() or q in p.desc.lower()
+            if show and self.tab_of.get(key) in hits:
+                hits[self.tab_of[key]] += 1
             for x in (label, w, extra):
                 if show:
                     x.grid()
                 else:
                     x.grid_remove()
+        # each tab's label shows its number of matches while a search is active
+        for tab, title in self.tab_title.items():
+            self.nb.tab(tab, text="%s (%d)" % (title, hits[tab]) if q else title)
+        if not q:
+            if self.status.get().startswith('Search "'):
+                self.status.set("")
+            return
+        total = sum(hits.values())
+        self.status.set('Search "%s": %d parameter%s' % (q, total, "" if total == 1 else "s") if total
+                        else 'Search "%s": no parameter matches' % q)
+        # go to the first tab with a match, unless the one in view already has some
+        try:
+            current = self.nametowidget(self.nb.select())
+        except (KeyError, tk.TclError):
+            current = None
+        if total and not hits.get(current):
+            for tab_id in self.nb.tabs():
+                tab = self.nametowidget(tab_id)
+                if hits.get(tab):
+                    self.nb.select(tab)
+                    break
 
     # --------------------------------------------------------------- Run tab
     def _build_run_tab(self):
