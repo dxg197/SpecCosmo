@@ -547,7 +547,8 @@ class App(tk.Tk):
                     "(dT/T = 4.0e-5 at recombination, Planck 2018 background):\n"
                     "  scalar amplitudes follow the Planck tilt, k^((n_s-1)/2), n_s = %.4f;\n"
                     "  ts_ratio keeps the tensors flat; EW/QCD velocities and the background are the same "
-                    "at every scale.\nEvery parameter can still be edited afterwards on the tabs."
+                    "at every scale;\n  a seed field maxbb follows the causal spectrum P_B ~ k^2 (x R^2.5).\n"
+                    "Every parameter can still be edited afterwards on the tabs."
                     % scales.N_S)
         self.file_label = ttk.Label(top, text="(unsaved)")
         self.file_label.pack(side="right")
@@ -1158,7 +1159,16 @@ class App(tk.Tk):
 
     def apply_scale(self, half_width):
         changed = []
-        for thorn, name, val in scales.parameters(half_width):
+        # carry the seed field from the current box (causal scaling); a box that cannot be read
+        # (or a field of 0) leaves maxbb as it is
+        b = self.model.find("MHD_INIT", "maxbb")
+        try:
+            maxbb = float(self.vars[b.key].get().replace("d", "e").replace("D", "e")) if b else 0.0
+        except ValueError:
+            maxbb = 0.0
+        old = self._half_width()
+        kw = {"maxbb": maxbb, "maxbb_half_width": abs(old)} if maxbb and old else {}
+        for thorn, name, val in scales.parameters(half_width, **kw):
             p = self.model.find(thorn, name)
             if p is None:
                 continue

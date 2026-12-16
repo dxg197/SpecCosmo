@@ -83,7 +83,10 @@ reads an existing .par file (Cactus parameter files work unchanged).
 default, CMB, is the calibrated setup: a box of half-width 29 Gpc (58 Gpc across) with dT/T = 4.0e-5 at \
 recombination on the Planck 2018 background. Mpc, kpc and pc shrink the box; the scalar \
 amplitudes then follow the Planck tilt, k^((n_s-1)/2) with n_s = 0.9649, ts_ratio keeps the \
-tensors flat, and the EW/QCD velocities and the background stay the same. Mpc, kpc and pc are \
+tensors flat, and the EW/QCD velocities and the background stay the same. A seed magnetic field \
+(maxbb, 0 by default) follows the causal spectrum of a field made by a phase transition, \
+P_B ~ k^2: switching scale multiplies it by (L_old/L_new)^2.5, e.g. 1.0 at the CMB scale becomes \
+1.4e11 at the Mpc scale. Mpc, kpc and pc are \
 half-widths (the pc box spans -1 ... +1 pc). "Custom box size" takes any half-width. These smaller scales are extrapolations: dT is only measured above about 10 Mpc. \
 Any parameter can still be edited on the tabs afterwards.
 

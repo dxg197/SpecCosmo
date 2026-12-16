@@ -10,6 +10,11 @@ A smaller box keeps the same mode numbers, so every wavenumber is R = L_ref / L 
     so they are multiplied by f = R^((n_s - 1)/2).
   * Tensors are kept flat (n_t ~ 0, the inflationary prediction): the code's tensor amplitude
     is rho_pert * ts_ratio, so ts_ratio is divided by f.
+  * A seed magnetic field (maxbb) follows the causal spectrum of a field made by a phase
+    transition or the Biermann battery: on scales far above the correlation length (the horizon
+    when it formed) P_B ~ k^n_B with n_B = 2, so the field on scale L goes as L^-(n_B+3)/2 and
+    maxbb is multiplied by R^((n_B + 3)/2) = R^2.5. maxbb is the value the user set, carried from
+    the box it was set for (0, the default, stays 0).
   * The EW and QCD velocities and the background are the same at every scale.
 There is no direct dT measurement below about 10 Mpc; the smaller scales are extrapolations.
 """
@@ -18,6 +23,7 @@ REF_HALF_WIDTH = 1.8e11      # code units, the CMB box
 REF_AMPLITUDE = 1.88e-12     # rho_pert = rho_dark_pert = temp_pert at the CMB box
 REF_TS_RATIO = 0.1
 N_S = 0.9649                 # Planck 2018 scalar spectral index
+N_B = 2.0                    # causal magnetic spectral index (P_B ~ k^n_B above the correlation length)
 CODE_UNITS_PER_PC = 6.2      # convention of the example files (the "_PC" box has half-width 6.2)
 
 FIXED = [  # (thorn, parameter, value): the same at every scale
@@ -45,12 +51,23 @@ def tilt_factor(half_width, n_s=N_S):
     return (REF_HALF_WIDTH / float(half_width)) ** ((n_s - 1.0) / 2.0)
 
 
+def bfield_factor(half_width, n_b=N_B):
+    """Seed-field (maxbb) factor relative to the CMB box: R^((n_B + 3)/2)."""
+    return (REF_HALF_WIDTH / float(half_width)) ** ((n_b + 3.0) / 2.0)
+
+
+def maxbb_for(half_width, maxbb, from_half_width, n_b=N_B):
+    """maxbb for a box of half_width, given the value maxbb set for a box of from_half_width."""
+    return float(maxbb) * bfield_factor(half_width, n_b) / bfield_factor(from_half_width, n_b)
+
+
 def _fmt(x):
     return "%.4g" % x
 
 
-def parameters(half_width, n_s=N_S):
-    """[(thorn, name, value)] to set for a box of the given half-width (code units)."""
+def parameters(half_width, n_s=N_S, maxbb=None, maxbb_half_width=None):
+    """[(thorn, name, value)] to set for a box of the given half-width (code units). maxbb, if
+    given, is the seed field set for a box of maxbb_half_width; it is rescaled causally."""
     if not half_width > 0:
         raise ValueError("the box half-width must be positive")
     f = tilt_factor(half_width, n_s)
@@ -61,6 +78,8 @@ def parameters(half_width, n_s=N_S):
         out.append(("CartGrid3D", axis + "max", _fmt(half_width)))
     out += [("MHD_INIT", n, amp) for n in ("rho_pert", "rho_dark_pert", "temp_pert")]
     out.append(("MHD_INIT", "ts_ratio", _fmt(REF_TS_RATIO / f)))
+    if maxbb is not None and maxbb_half_width and maxbb_half_width > 0:
+        out.append(("MHD_INIT", "maxbb", "%.6g" % maxbb_for(half_width, maxbb, maxbb_half_width)))  # 6 digits: no drift when switching back and forth
     out += FIXED
     return out
 
@@ -86,5 +105,5 @@ def describe(half_width):
             size = "%.3g %s" % (pc / s, unit)
             break
     f = tilt_factor(h)
-    return "box ±%s code units (≈ %s); scalar amplitude ×%.4f, ts_ratio %.4g" % (
-        _fmt(h), size, f, REF_TS_RATIO / f)
+    return "box ±%s code units (≈ %s); scalar amplitude ×%.4f, ts_ratio %.4g, seed B ×%.3g vs CMB" % (
+        _fmt(h), size, f, REF_TS_RATIO / f, bfield_factor(h))
