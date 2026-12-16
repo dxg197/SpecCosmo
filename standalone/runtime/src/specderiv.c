@@ -226,8 +226,10 @@ int SpecCosmo_SpecDeriv_Direct(const cGH *GH, const char *kind, void *array) {
   ptrdiff_t local_n0, local_0_start;
   fftw_mpi_local_size_3d(nz, ny, nx, MPI_COMM_WORLD, &local_n0, &local_0_start);
   if (lsh[0] - 2 * ng[0] != nx || lsh[1] - 2 * ng[1] != ny || lsh[2] - 2 * ng[2] != (int)local_n0)
-    CCTKi_Fatal("SpecDeriv: the grid's slab (%d x %d x %d interior points) is not FFTW's (%d x %d x %td)",
-                lsh[0] - 2 * ng[0], lsh[1] - 2 * ng[1], lsh[2] - 2 * ng[2], nx, ny, local_n0);
+    CCTKi_Fatal("SpecDeriv: the grid's slab (%d x %d x %d interior points) is not FFTW's (%d x %d x %td): "
+                "spectral derivatives need driver::decomposition = \"fftw-slab\" (the default), or a process "
+                "count that divides the %d interior z points evenly",
+                lsh[0] - 2 * ng[0], lsh[1] - 2 * ng[1], lsh[2] - 2 * ng[2], nx, ny, local_n0, nz);
   double L[3];
   lengths(GH, L);
 
