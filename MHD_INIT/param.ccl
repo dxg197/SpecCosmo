@@ -206,7 +206,7 @@ KEYWORD initial_mhd "initial plasma state"
   "slow_shock"  :: "Slow Shock"
   "periodic"    :: "Periodic Shock"
   "spec"        :: "Cosmological Spectrum"
-} "none"
+} "spec"
 
 # Initial MHD variables
 
