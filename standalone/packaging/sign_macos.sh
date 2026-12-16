@@ -57,6 +57,10 @@ notarize() {
 
 verify() {
   codesign --verify --deep --strict "$APP" && echo ">>> app signature OK"
+  # the signed app must still start: library validation rejects code from outside the bundle
+  for a in arm64 x86_64; do
+    SPECCOSMO_ARCH=$a arch -$a "$APP/Contents/MacOS/SpecCosmo" --selftest || { echo "ABORT: signed app fails its selftest ($a)" >&2; exit 1; }
+  done
   spctl --assess --type execute -v "$APP" || true
   [ -f "$DMG" ] && spctl --assess --type open --context context:primary-signature -v "$DMG" || true
 }
