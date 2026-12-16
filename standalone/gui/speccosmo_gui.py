@@ -403,6 +403,55 @@ COMPAT_ONLY = {("Carpet", "max_refinement_levels"), ("Carpet", "refinement_facto
                ("Carpet", "adaptive_stepsize"), ("Carpet", "verbose"), ("CarpetLib", "poison_new_memory"),
                ("CarpetRegrid2", "regrid_every")}
 
+# Not shown on the tabs (a value from a loaded .par file is still kept and written back): read by
+# nothing in this build, set automatically, or MoL/driver internals no run needs. From the parameter
+# audit of December 2026 (each choice tested on the shock-tube and Biermann 32^3 setups).
+HIDDEN = {
+    ("Cactus", "cctk_run_title"), ("Cactus", "presync_mode"), ("CartGrid3D", "domain"),
+    ("MHD_INIT", "accelerate"), ("MHD_INIT", "Beta0"), ("MHD_INIT", "eps_cof0"), ("SpecGRMHD", "po"),
+    ("MoL", "MoL_Memory_Always_On"), ("MoL", "MoL_Num_ArrayEvolved_Vars"), ("MoL", "MoL_Num_ArrayConstrained_Vars"),
+    ("MoL", "MoL_Num_ArraySaveAndRestore_Vars"), ("MoL", "disable_prolongation"),
+    # filled in by the thorns themselves
+    ("MoL", "MoL_Num_Evolved_Vars"), ("MoL", "MoL_Num_Evolved_Vars_Slow"), ("MoL", "MoL_Num_Constrained_Vars"),
+    ("MoL", "MoL_Num_SaveAndRestore_Vars"), ("MoL", "MoL_Max_Evolved_Array_Size"),
+    ("SpecGRMHD", "MHD_MaxNumEvolvedVars"), ("SpecGRMHD", "MHD_MaxNumConstrainedVars"),
+    ("SpecGRMHD", "MHD_MaxNumSandRVars"),
+    # MoL internals and debugging
+    ("MoL", "initial_data_is_crap"), ("MoL", "copy_ID_after_MoL_PostStep"), ("MoL", "skip_initial_copy"),
+    ("MoL", "set_ID_boundaries"), ("MoL", "init_RHS_zero"), ("MoL", "run_MoL_PostStep_in_Post_Recover_Variables"),
+    ("MoL", "MoL_Tiny"), ("MoL", "MoL_NaN_Check"), ("MoL", "verbose"), ("MoL", "print_adams_step"),
+    # set from ODE_Method (see MOL_STEPS)
+    ("MoL", "MoL_Intermediate_Steps"), ("MoL", "MoL_Num_Scratch_Levels"),
+    # only for methods no longer offered (AB, Adams, Generic, ICN-avg), or a second step controller
+    # that competes with RK_stepsize and aborts for methods without an error estimate
+    ("MoL", "AB_Type"), ("MoL", "adams_stepsize"), ("MoL", "Generic_Type"), ("MoL", "Generic_Method_Descriptor"),
+    ("MoL", "ICN_avg_theta"), ("MoL", "ICN_avg_swapped"), ("MoL", "adaptive_stepsize"),
+    ("MoL", "maximum_absolute_error"), ("MoL", "RHS_error_weight"), ("MoL", "safety_factor"),
+}
+
+# Keyword choices offered; the others crash or do nothing in this build (a loaded .par file that uses
+# one keeps it, with a warning).
+CHOICES = {
+    # z-slab aborts unless nz divides evenly by the process count (SpecDeriv needs FFTW's layout)
+    ("Carpet", "decomposition"): ["fftw-slab"],
+    # AB segfaults, Adams is unrecognised, Generic/Table aborts, the multirate methods have no slow
+    # variables to treat; Euler/RK2/ICN are low order
+    ("MoL", "ODE_Method"): ["RK45CK", "RK45", "RK65", "RK87", "RK4", "RK3"],
+    # Spectral_1d segfaults; None leaves the derivatives unset (NaNs)
+    ("SpecGRMHD", "diff"): ["Spectral", "Finite", "Finite4", "SCR3"],
+    # radiation and robin are not supported by the standalone driver
+    ("SpecGRMHD", "bound"): ["none", "flat", "static", "zero"],
+    # box ignores xmin..zmax and makes the grid [-0.5, 0.5]
+    ("CartGrid3D", "type"): ["byrange", "byspacing"],
+    # none leaves the lapse unset (NaNs)
+    ("MHD_INIT", "initial_gauge"): ["geodesic", "scale", "gowdy", "gwave"],
+}
+
+# MoL_Intermediate_Steps and MoL_Num_Scratch_Levels each method needs (MoL ParamCheck.c), and
+# whether it has the error estimate RK_stepsize needs
+MOL_STEPS = {"RK45CK": (6, 6, True), "RK45": (6, 6, True), "RK65": (8, 8, True), "RK87": (13, 13, True),
+             "RK4": (4, 1, False), "RK3": (3, 0, False)}
+
 
 class App(tk.Tk):
     def __init__(self, schema_path, par_path=None):
@@ -533,8 +582,17 @@ class App(tk.Tk):
             order = IMPORTANT.get(t, [])
             ps = sorted(ps, key=lambda p: (order.index(p.name) if p.name in order else len(order), p.name.lower()))
             for p in ps:
-                r = self._param_row(f, r, p)
+                if (p.thorn, p.name) in HIDDEN:
+                    self._hidden_param(p)
+                else:
+                    r = self._param_row(f, r, p)
         f.columnconfigure(1, weight=1)
+
+    def _hidden_param(self, p):
+        """A parameter kept off the tabs: its value is still loaded, written and auto-set."""
+        var = tk.StringVar(value=p.normalize(p.default))
+        self.vars[p.key] = var
+        var.trace_add("write", lambda *a, p=p: self.explicit.add(p.key))
 
     def _param_row(self, f, r, p):
         var = tk.StringVar(value=p.normalize(p.default))
@@ -553,7 +611,8 @@ class App(tk.Tk):
         if p.type == "BOOLEAN":
             w = ttk.Checkbutton(f, variable=var, onvalue="yes", offvalue="no")
         elif p.type == "KEYWORD":
-            w = ttk.Combobox(f, textvariable=var, values=p.keywords(), state="readonly", width=34)
+            w = ttk.Combobox(f, textvariable=var, values=CHOICES.get((p.thorn, p.name), p.keywords()),
+                             state="readonly", width=34)
         else:
             w = ttk.Entry(f, textvariable=var, width=44 if p.type == "STRING" else 24)
         w.grid(row=r, column=1, sticky="w", padx=4, pady=1)
@@ -591,8 +650,28 @@ class App(tk.Tk):
     def _changed(self, p):
         self.explicit.add(p.key)
         self._style_label(p)
+        if (p.thorn, p.name) == ("MoL", "ODE_Method"):
+            self._mol_method_changed()
+
+    def _mol_method_changed(self):
+        """Keep MoL's step and scratch counts right for the method; RK_stepsize needs an error estimate."""
+        m = self.model.find("MoL", "ODE_Method")
+        steps = MOL_STEPS.get(self.vars[m.key].get())
+        if not steps:
+            return
+        for name, val in (("MoL_Intermediate_Steps", steps[0]), ("MoL_Num_Scratch_Levels", steps[1])):
+            q = self.model.find("MoL", name)
+            if q and self.vars[q.key].get() != str(val):
+                self.vars[q.key].set(str(val))
+        q = self.model.find("MoL", "RK_stepsize")
+        if q and not steps[2] and self.vars[q.key].get() == "yes":
+            self.vars[q.key].set("no")
+            self.status.set("%s has no error estimate: adaptive RK steps (RK_stepsize) switched off"
+                            % self.vars[m.key].get())
 
     def _style_label(self, p):
+        if p.key not in self.widgets:
+            return
         label = self.widgets[p.key][0]
         v = self.vars[p.key].get()
         if p.check(v):
@@ -1078,6 +1157,9 @@ class App(tk.Tk):
 
     def new_blank(self):
         self._load_defaults()
+        p = self.model.find("CartGrid3D", "type")
+        if p:
+            self.vars[p.key].set("byrange")  # the code default, box, ignores xmin..zmax
         self.par_path = None
         self.file_label.configure(text="(unsaved)")
         self._sync_scale()
@@ -1109,6 +1191,10 @@ class App(tk.Tk):
             err = p.check(val)
             if err:
                 problems.append("line %d: %s = %s: %s" % (line, p.key, val, err))
+            offered = CHOICES.get((p.thorn, p.name))
+            if offered and not err and p.normalize(val).lower() not in [c.lower() for c in offered]:
+                problems.append("line %d: %s = %s crashes or is not supported in this build (kept; "
+                                "the app offers %s)" % (line, p.key, val, ", ".join(offered)))
         if as_template:
             self.par_path = None
             self.file_label.configure(text="new run (defaults from %s)" % os.path.basename(fn))
