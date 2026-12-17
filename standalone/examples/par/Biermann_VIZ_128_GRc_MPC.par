@@ -69,7 +69,8 @@ mol::disable_prolongation                    = "no"
 # perturbations and maxvel_EW/QCD rms speeds, the same at every resolution. Values converted
 # exactly (7 digits) from the old peak normalisation at 32^3 (scalars x0.2721655, velocities x0.5303301);
 # The tensor modes are rms-normalised too (rms h_plus = rms h_cross = ts_ratio*rho_pert);
-# ts_ratio x12.72792 keeps the 32^3 tensor amplitude unchanged.
+# ts_ratio 0.1897 = sqrt(r) with r = 0.036, the Planck/BICEP-Keck upper limit on the
+# tensor-to-scalar power ratio (before: 1.272792, which reproduced the old ts_ratio 0.1).
 mhd_init::initial_data                       = "frw_linear"      
 mhd_init::initial_gauge                      = "scale"    
 mhd_init::gauge_condition                    = "none"                      
@@ -89,7 +90,7 @@ mhd_init::maxvel_EW                          = 0.0043381 #8.18e-3 #3.5e-3 #2.00e
 mhd_init::maxvel_QCD                         = 4.29037e-06 #8.09e-6 #3.5e-6 #2.00e-6 #1.80e-5 #1.05e-5
 mhd_init::stdv                               = 0.0
 mhd_init::random                             = "no" 
-mhd_init::ts_ratio                           = 1.524805 #0.1198 # flat tensors: 0.1 / scalar tilt factor #0.1
+mhd_init::ts_ratio                           = 0.2273 # flat tensors: 0.1897 x rho_pert(CMB)/rho_pert(this scale) #1.524805 (rms, matched old 0.1 peak-normalised)
 mhd_init::rho_pert                           = 4.272999e-13 #1.570e-12 #6.0e-12 #1.40e-8 #1.62e-8
 mhd_init::rho_dark_pert                      = 4.272999e-13 #1.570e-12 #6.0e-12 #1.40e-8 #1.62e-8
 mhd_init::temp_pert                          = 4.272999e-13 #1.570e-12 #6.0e-12 #1.40e-8 #1.62e-8

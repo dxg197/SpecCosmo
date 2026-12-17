@@ -22,7 +22,7 @@ There is no direct dT measurement below about 10 Mpc; the smaller scales are ext
 REF_HALF_WIDTH = 1.8e11      # code units, the CMB box
 REF_AMPLITUDE = 5.116712e-13 # rho_pert = rho_dark_pert = temp_pert (rms) at the CMB box
                              # (1.88e-12 before the Dec 2026 rms normalisation, x0.2721655)
-REF_TS_RATIO = 1.272792        # rms tensor/scalar amplitude ratio (0.1 before the rms normalisation, x12.72792)
+REF_TS_RATIO = 0.1897  # sqrt(r), r = 0.036 Planck/BICEP-Keck upper limit (was 1.272792)
 N_S = 0.9649                 # Planck 2018 scalar spectral index
 N_B = 2.0                    # causal magnetic spectral index (P_B ~ k^n_B above the correlation length)
 CODE_UNITS_PER_PC = 6.2      # convention of the example files (the "_PC" box has half-width 6.2)
