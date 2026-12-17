@@ -185,6 +185,12 @@ void Add_Velocity(CCTK_ARGUMENTS, CCTK_REAL vv_add, CCTK_REAL aa_norm, CCTK_INT 
     HH_geo = hubble1/(Second*3.086e19);
   
     freq_max = (npoints - 2.0*nghost)/4;
+
+    /* Fixed physical cutoff (Dec 2026): with all grid modes, a finer grid adds shorter-wavelength
+       kicks that shock and heat at the grid scale, so dT/T grew with N (velocity-only dT 3.51,
+       4.16, 5.53e-5 at 32, 64, 128^3). velocity_freq_max keeps the kicks to modes n <= it, the
+       same wavelengths (box/n) at every resolution. 0 keeps the old behaviour. */
+    if (velocity_freq_max > 0 && velocity_freq_max < freq_max) freq_max = velocity_freq_max;
     
     golden = 2.39996;
     

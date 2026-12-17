@@ -85,6 +85,7 @@ mhd_init::irad                               = 2.9643456281158e31 #2.96434563113
 mhd_init::maxvel                             = 0.0    
 mhd_init::maxvel_EW                          = 0.0043381 #8.18e-3 #3.5e-3 #2.00e-3 #1.80e-2 #1.05e-2
 mhd_init::maxvel_QCD                         = 4.29037e-06 #8.09e-6 #3.5e-6 #2.00e-6 #1.80e-5 #1.05e-5
+mhd_init::velocity_freq_max                  = 8 # EW/QCD kicks use modes n <= 8 (the 32^3 set) at every resolution; 0 = all grid modes
 mhd_init::stdv                               = 0.0
 mhd_init::random                             = "no" 
 mhd_init::ts_ratio                           = 0.1897 #1.272792 (rms, matched old 0.1 peak-normalised)

@@ -33,6 +33,7 @@ FIXED = [  # (thorn, parameter, value): the same at every scale
     ("MHD_INIT", "cosmo_constant", "9.78738e-36"),
     ("MHD_INIT", "maxvel_EW", "4.338100e-3"),
     ("MHD_INIT", "maxvel_QCD", "4.290370e-6"),
+    ("MHD_INIT", "velocity_freq_max", "8"),
 ]
 
 PRESETS = [  # (label, half-width in code units)

@@ -407,6 +407,11 @@ CCTK_REAL velocity_spec "Velocity Perturbation spectrum"
  *:* :: "no restriction"
 } 0.0
 
+CCTK_INT velocity_freq_max "Highest mode n (wavelength box/n) of the EW/QCD velocity kicks; 0 = all grid modes (N/4). Fix it (e.g. 8, the 32^3 value) so the kicks have the same physical wavelengths at every resolution"
+{
+ 0:* :: "0 = up to the grid limit (cctk_gsh-2*ghost)/4"
+} 0
+
 CCTK_REAL Flatness_Ratio "Ratio of Critical Density to Density"
 {
  *:* :: "no restriction"
