@@ -8,34 +8,51 @@
 #   wsl_setup.sh check              as the user: a 2-iteration test run of the installed build
 #   wsl_setup.sh diag               as the user: machine state for a support request
 #
-# The same script runs on any Ubuntu/Debian machine, which is how it is tested without Windows.
+# The same script runs on any Ubuntu/Debian or Fedora machine: the Linux installer (packaging/linux)
+# uses it as is, and that is how it is tested without Windows.
 set -u
 
 PREFIX="$HOME/speccosmo"            # source in $PREFIX/src, build in $PREFIX/build
 BIN="$HOME/.local/bin"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
+# Fedora/RHEL install Open MPI under /usr/lib64/openmpi/bin, outside PATH; Debian/Ubuntu need nothing
+mpi_dir() { command -v mpicc >/dev/null 2>&1 || { [ -x /usr/lib64/openmpi/bin/mpicc ] && echo /usr/lib64/openmpi/bin; }; }
 
 deps() {
   [ "$(id -u)" = "0" ] || die "deps must run as root (the installer does this; by hand: sudo $0 deps)"
   echo "distro: $( (. /etc/os-release 2>/dev/null && echo "$PRETTY_NAME") || echo unknown )"
-  export DEBIAN_FRONTEND=noninteractive
-  # the same set as tests/remote-slurm/Dockerfile (the tested Ubuntu build), plus Tk for the GUI
-  pkgs="build-essential gfortran cmake openmpi-bin libopenmpi-dev libfftw3-dev libfftw3-mpi-dev libhdf5-dev python3 python3-tk ca-certificates"
-  missing=""
-  for p in $pkgs; do dpkg -s "$p" >/dev/null 2>&1 || missing="$missing $p"; done
-  if [ -z "$missing" ]; then echo "all packages present"; return 0; fi
-  echo "installing:$missing"
-  echo "(a few hundred MB from the Ubuntu mirrors; if it looks stalled it is downloading)"
-  apt-get update -q || die "apt-get update failed (network? proxy?)"
-  # shellcheck disable=SC2086
-  apt-get install -y -q --no-install-recommends $missing || die "apt-get install failed; the output is above"
+  if command -v apt-get >/dev/null 2>&1; then
+    export DEBIAN_FRONTEND=noninteractive
+    # the same set as tests/remote-slurm/Dockerfile (the tested Ubuntu build), plus Tk and matplotlib for the GUI
+    pkgs="build-essential gfortran cmake openmpi-bin libopenmpi-dev libfftw3-dev libfftw3-mpi-dev libhdf5-dev python3 python3-tk python3-matplotlib ca-certificates"
+    missing=""
+    for p in $pkgs; do dpkg -s "$p" >/dev/null 2>&1 || missing="$missing $p"; done
+    if [ -z "$missing" ]; then echo "all packages present"; return 0; fi
+    echo "installing:$missing"
+    echo "(a few hundred MB from the distribution mirrors; if it looks stalled it is downloading)"
+    apt-get update -q || die "apt-get update failed (network? proxy?)"
+    # shellcheck disable=SC2086
+    apt-get install -y -q --no-install-recommends $missing || die "apt-get install failed; the output is above"
+  elif command -v dnf >/dev/null 2>&1; then
+    # Fedora; RHEL/Rocky/Alma need EPEL (and CRB) for the FFTW-MPI and HDF5 packages
+    pkgs="gcc gcc-c++ gcc-gfortran make cmake openmpi openmpi-devel fftw-devel fftw-openmpi-devel hdf5-devel python3 python3-tkinter python3-matplotlib"
+    missing=""
+    for p in $pkgs; do rpm -q "$p" >/dev/null 2>&1 || missing="$missing $p"; done
+    if [ -z "$missing" ]; then echo "all packages present"; return 0; fi
+    echo "installing:$missing"
+    # shellcheck disable=SC2086
+    dnf install -y $missing || die "dnf install failed (on RHEL/Rocky/Alma enable EPEL and CRB first); the output is above"
+  else
+    die "no apt-get or dnf: install a C/C++/Fortran compiler, CMake, Open MPI, FFTW3 (with MPI), HDF5 and python3-tk yourself (or load them as modules), then run the build step"
+  fi
 }
 
 build() {
   arc="${1:-}"
   [ -n "$arc" ] && [ -f "$arc" ] || die "source archive not found: $arc"
   [ "$(id -u)" != "0" ] || die "build runs as the normal user, not root"
+  mpibin="$(mpi_dir)"; [ -n "$mpibin" ] && export PATH="$mpibin:$PATH"
   for c in mpicc mpifort cmake gfortran python3; do
     command -v "$c" >/dev/null 2>&1 || die "$c is missing: run the deps step first (sudo $0 deps)"
   done
@@ -59,9 +76,14 @@ build() {
 #!/bin/sh
 exec "$HOME/speccosmo/build/speccosmo" "$@"
 EOF
+  # the GUI finds the build through SPECCOSMO_EXE and mpirun through PATH (a desktop or Start-menu
+  # launch does not read ~/.bashrc)
   cat > "$BIN/speccosmo-gui" <<'EOF'
 #!/bin/sh
 cd "$HOME" || exit 1
+export SPECCOSMO_EXE="$HOME/speccosmo/build/speccosmo"
+[ -d /usr/lib64/openmpi/bin ] && PATH="/usr/lib64/openmpi/bin:$PATH"
+export PATH="$HOME/.local/bin:$PATH"
 exec python3 "$HOME/speccosmo/src/standalone/gui/speccosmo_gui.py" "$@"
 EOF
   chmod +x "$BIN/speccosmo" "$BIN/speccosmo-gui"
@@ -85,6 +107,7 @@ check() {
       -e 's/^ *IOHDF5::out_every .*/IOHDF5::out_every = 0/' "$par" > "$t/check.par"
   echo 'Cactus::cctk_itlast = 2' >> "$t/check.par"
   echo "test run: $(basename "$par"), 2 iterations, 2 processes"
+  mpibin="$(mpi_dir)"; [ -n "$mpibin" ] && export PATH="$mpibin:$PATH"
   ( cd "$t" && mpirun --oversubscribe -np 2 "$exe" check.par > check.log 2>&1 )
   rc=$?
   tail -3 "$t/check.log"
@@ -99,6 +122,7 @@ diag() {
   echo "== tools";   for c in gcc gfortran cmake mpirun python3; do printf '  %-9s %s\n' "$c" "$(command -v $c || echo MISSING)"; done
   echo "== mpi";     mpirun --version 2>&1 | head -1
   echo "== tk";      python3 -c "import tkinter; print('Tk', tkinter.TkVersion)" 2>&1
+  echo "== mpl";     python3 -c "import matplotlib; print('matplotlib', matplotlib.__version__)" 2>&1
   echo "== display"; echo "  DISPLAY=${DISPLAY:-<unset>} WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-<unset>}"
   echo "== install"; ls -la "$PREFIX" "$PREFIX/build/speccosmo" 2>&1 | head -12
   echo "== disk";    df -h "$HOME" 2>&1 | tail -1
