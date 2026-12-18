@@ -3,7 +3,7 @@ if(APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
   # some gfortran builds derive an invalid default target from very new Darwin kernels
   set(CMAKE_OSX_DEPLOYMENT_TARGET "14.0" CACHE STRING "macOS deployment target")
 endif()
-project(SpecCosmo VERSION 1.1.0 LANGUAGES C CXX Fortran)
+project(SpecCosmo VERSION 1.2.0 LANGUAGES C CXX Fortran)
 
 # ---------------------------------------------------------------------------
 # SpecCosmo standalone build.

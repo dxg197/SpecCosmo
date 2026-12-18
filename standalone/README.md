@@ -83,7 +83,7 @@ done
 packaging/build_arch.sh arm64  ~/speccosmo-arm64-env  ~/sc-build-arm64
 packaging/build_arch.sh x86_64 ~/speccosmo-x86_64-env ~/sc-build-x86_64     # runs under Rosetta
 python3 packaging/make_macos_app.py --arm64-env ~/speccosmo-arm64-env --arm64-build ~/sc-build-arm64 \
-    --x86_64-env ~/speccosmo-x86_64-env --x86_64-build ~/sc-build-x86_64 --out dist --version 1.1.0
+    --x86_64-env ~/speccosmo-x86_64-env --x86_64-build ~/sc-build-x86_64 --out dist --version 1.2.0
 packaging/sign_macos.sh all dist     # Developer ID signing, DMG, notarization, stapling
 ```
 

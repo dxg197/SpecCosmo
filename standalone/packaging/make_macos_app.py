@@ -385,7 +385,7 @@ if __name__ == "__main__":
         ap.add_argument("--%s-env" % a, required=True, dest=a + "_env")
         ap.add_argument("--%s-build" % a, required=True, dest=a + "_build")
     ap.add_argument("--out", default=os.path.join(STANDALONE, "dist"))
-    ap.add_argument("--version", default="1.1.0")
+    ap.add_argument("--version", default="1.2.0")
     a = ap.parse_args()
     app = build(a)
     print("built", app, run(["du", "-sh", app]).split()[0])
