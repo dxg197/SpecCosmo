@@ -89,6 +89,10 @@ EOF
   chmod +x "$BIN/speccosmo" "$BIN/speccosmo-gui"
   line='export PATH="$HOME/.local/bin:$PATH"'
   grep -qxF "$line" "$HOME/.bashrc" 2>/dev/null || printf '%s\n' "$line" >> "$HOME/.bashrc"
+  if [ -n "$mpibin" ]; then  # Fedora/RHEL: mpirun for the command line
+    line="export PATH=\"$mpibin:\$PATH\""
+    grep -qxF "$line" "$HOME/.bashrc" 2>/dev/null || printf '%s\n' "$line" >> "$HOME/.bashrc"
+  fi
   mkdir -p "$HOME/speccosmo-runs"
   echo "installed: $BIN/speccosmo, $BIN/speccosmo-gui; runs go in ~/speccosmo-runs"
 }
