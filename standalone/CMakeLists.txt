@@ -35,9 +35,18 @@ find_package(HDF5 REQUIRED COMPONENTS C)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
 # FFTW3 with MPI support -----------------------------------------------------
-find_path(FFTW_INCLUDE_DIR fftw3-mpi.h HINTS ENV FFTW_DIR ENV FFTW_ROOT ENV FFTW_HOME PATH_SUFFIXES include)
+# Fedora/RHEL keep the MPI build of FFTW beside Open MPI (/usr/include/openmpi-<arch>,
+# /usr/lib64/openmpi/lib), so the MPI include and library directories are searched too.
+set(_mpi_libdirs "")
+foreach(_l ${MPI_C_LIBRARIES})
+  get_filename_component(_d "${_l}" DIRECTORY)
+  list(APPEND _mpi_libdirs "${_d}")
+endforeach()
+find_path(FFTW_INCLUDE_DIR fftw3-mpi.h HINTS ENV FFTW_DIR ENV FFTW_ROOT ENV FFTW_HOME PATH_SUFFIXES include
+          PATHS ${MPI_C_INCLUDE_DIRS})
 find_library(FFTW_LIB fftw3 HINTS ENV FFTW_DIR ENV FFTW_ROOT ENV FFTW_HOME PATH_SUFFIXES lib lib64)
-find_library(FFTW_MPI_LIB fftw3_mpi HINTS ENV FFTW_DIR ENV FFTW_ROOT ENV FFTW_HOME PATH_SUFFIXES lib lib64)
+find_library(FFTW_MPI_LIB fftw3_mpi HINTS ENV FFTW_DIR ENV FFTW_ROOT ENV FFTW_HOME PATH_SUFFIXES lib lib64
+             PATHS ${_mpi_libdirs})
 if(NOT FFTW_INCLUDE_DIR OR NOT FFTW_LIB OR NOT FFTW_MPI_LIB)
   message(FATAL_ERROR "FFTW3 with MPI support (fftw3-mpi.h, libfftw3, libfftw3_mpi) not found. "
                       "Set FFTW_DIR to its installation prefix (e.g. module load fftw; or brew install fftw open-mpi).")
