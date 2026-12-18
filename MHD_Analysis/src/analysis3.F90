@@ -31,21 +31,27 @@ subroutine analysis3(CCTK_ARGUMENTS)
     integer, parameter :: calc_gauge_scale       = 6
     
     CCTK_REAL xx(3)
-    CCTK_REAL offset(3), delta_univ_age, HH_avg, HH_avg_p
+    CCTK_REAL offset(3), delta_univ_age, HH_avg, HH_avg_p, lnr_age, nexp_age
+    CCTK_REAL lna_bg, h_bg, x_bg, w_bg, sum_bg
+    INTEGER n_bg
     CCTK_REAL zero, zmax, zmin, lz, alph, beta(3)
     CCTK_REAL rho_od, b_x_od, b_y_od, b_z_od, temp_of, rho_otd, rho_c, rho_ratio, rho_of
     CCTK_REAL temp_od, pp_od, KijKij, vv_x_od, vv_y_od, vv_z_od, rho_otf
     CCTK_REAL gxx_d, gyy_d, gzz_d, gxy_d, gxz_d, gyz_d, h(3,3), rho_dark_od, rho_dark_of
-    CCTK_REAL scale, results, igg3(3,3), kk3(3,3), HH_temp, Kijhij, scale_ratio, hijhij
+    CCTK_REAL scale, results, igg3(3,3), kk3(3,3), HH_temp, HHc, Kijhij, scale_ratio, hijhij
     CCTK_REAL rho_avg, rhod_avg, pp_avg, b_x_avg, b_y_avg, b_z_avg, temp_avg, sum_lapse
     CCTK_REAL rho_avg2, rhod_avg2, rho_out_total_avg2, temp_avg2, sum_a, avg_density
     CCTK_REAL rho_avg3, rhod_avg3, rho_out_total_avg3, temp_avg3, sum_TrK, delta, delta_dot
+    CCTK_REAL cnt_TrK, gsum
     CCTK_REAL ienergy_avg, ienergy_avg2, ienergy_avg3, ienergy_d, ienergy_f 
+    CCTK_REAL eps_avg
     CCTK_REAL temp_of_rel, temp_od_rel, temp_of_nonrel, temp_od_nonrel
     CCTK_REAL temp_rel_avg, temp_nonrel_avg, temp_rel_avg2, temp_nonrel_avg2, temp_rel_avg3, temp_nonrel_avg3
     
     integer calc_gauge
     integer i,j,k,m,n,o,p
+    integer aa1, bb1
+    CCTK_REAL igt3(3)
     integer shape(3), pos
     integer istart,jstart,kstart,iend,jend,kend
     integer ierr, handle, vindex
@@ -84,22 +90,35 @@ subroutine analysis3(CCTK_ARGUMENTS)
       sum_TrK = 0.0
       sum_lapse = 0.0
       
-      DO k = kstart, kend
-       DO j = jstart, jend
-        DO i = istart, iend
+      ! Averages over the whole grid: interior points only (ghost points are copies, which
+      ! weighted them twice) and summed over all processes (each process used to average its
+      ! own slab, so the scale factor, TrK_avg and everything derived from them depended on the
+      ! number of processes)
+      cnt_TrK = 0.0
+      DO k = cctk_nghostzones(3)+1, cctk_lsh(3)-cctk_nghostzones(3)
+       DO j = cctk_nghostzones(2)+1, cctk_lsh(2)-cctk_nghostzones(2)
+        DO i = cctk_nghostzones(1)+1, cctk_lsh(1)-cctk_nghostzones(1)
 			
 		  IF (TrK(i,j,k) < 0.0) THEN
  	      sum_a = sum_a + EXP(2.0*phi(i,j,k))
  	      sum_TrK = sum_TrK + TrK(i,j,k)
- 	      n = n + 1
+ 	      cnt_TrK = cnt_TrK + 1.0
  	      END IF
  	      
  	    END DO
  	   END DO
  	  END DO 
+      call CCTK_ReductionHandle(handle, "sum")
+      gsum = 0.0
+      call CCTK_ReduceLocScalar(ierr, cctkGH, -1, handle, sum_a, gsum, CCTK_VARIABLE_REAL)
+      sum_a = gsum
+      call CCTK_ReduceLocScalar(ierr, cctkGH, -1, handle, sum_TrK, gsum, CCTK_VARIABLE_REAL)
+      sum_TrK = gsum
+      call CCTK_ReduceLocScalar(ierr, cctkGH, -1, handle, cnt_TrK, gsum, CCTK_VARIABLE_REAL)
+      cnt_TrK = gsum
  	       
-      TrK_avg = sum_TrK/n
-      scale = sum_a/n
+      TrK_avg = sum_TrK/cnt_TrK
+      scale = sum_a/cnt_TrK
 
       IF (isnan(TrK_avg)) THEN
       TrK_avg = TrK_avg_p
@@ -462,30 +481,79 @@ subroutine analysis3(CCTK_ARGUMENTS)
     
     HH_avg_p = HH_out_avg_p/3.085678e19
     
-    delta_univ_age = univ_age - univ_age_p
+    ! the age increment of the previous step (this read univ_age - univ_age_p, which with the
+    ! lagged time levels was minus that increment, and is 0 now that they are current)
+    delta_univ_age = univ_age_dt
     
     ! Initial guess for transition scale factors
     ! scale_T1 = 6.97e11
     ! scale_T2 = 1.38e15
     
     ! Calculate Time
+    ! (These tests used epsilon(i,j,k) outside any loop, i.e. at a leftover or
+    ! undefined index: an out-of-bounds read. Use the grid average instead.)
+    call CCTK_ReductionHandle(handle, "average")
+    call CCTK_VarIndex(vindex, "specgrmhd::epsilon")
+    eps_avg = 0.0
+    call CCTK_Reduce(ierr, cctkGH, -1, handle, 1, CCTK_VARIABLE_REAL, eps_avg, 1, vindex)
+    if (ierr.ne.0) then
+       call CCTK_WARN(1,"Reduction of epsilon failed!");
+    endif
     
-    IF ((rad_out_avg + rho_out_avg*epsilon(i,j,k)) >= (rho_out_avg + rho_dark_avg)) THEN
-    	!univ_age = 1.0/(2.0*HH_temp*Second)
-    	univ_age = univ_age_p + 2.0*itime*(scale_ratio-1.0)*(scale)**2.0
+    ! Age: integrate dt = da/(a H) over the step, valid in every era (radiation, matter, dark
+    ! energy and the mixtures between them). 1/H is taken as a power of a between the two ends of
+    ! the step, a^n with n = ln(H_p/H)/ln(a/a_p), which is exact in a single-component era
+    ! (radiation n = 2, matter n = 3/2). This replaces separate radiation, matter and dark-energy
+    ! formulas joined at the switches, which put the age 8% low at recombination.
+    IF ((scale_ratio > 1.0) .and. (HH_avg > 0.0) .and. (HH_avg_p > 0.0)) THEN
+       lnr_age = LOG(scale_ratio)
+       nexp_age = LOG(HH_avg_p/HH_avg)/lnr_age
+       IF (ABS(nexp_age*lnr_age) > 1.0e-8) THEN
+          univ_age = univ_age_p + (EXP(nexp_age*lnr_age) - 1.0)/(nexp_age*HH_avg_p)
+       ELSE
+          univ_age = univ_age_p + lnr_age/HH_avg_p
+       END IF
+    ELSE
+       univ_age = univ_age_p
+    END IF
+
+    ! the era bookkeeping (univ_age_T1/T2, scale_T1/T2 mark the last radiation- and
+    ! matter-dominated steps) is kept for output
+    IF ((rad_out_avg + rho_out_avg*eps_avg) >= (rho_out_avg + rho_dark_avg)) THEN
     	univ_age_T1 = univ_age
     	scale_T1 = scale
-    	!PRINT *, 'Radiation Dominated Universe'
-    else IF (((rho_out_avg + rho_dark_avg) > (rad_out_avg + rho_out_avg*epsilon(i,j,k))).and.((rho_out_avg + rho_dark_avg)*Density >= cosmo_constant/(8.0*pi))) THEN
-    	!univ_age = 1.0/(1.5*HH_temp*Second)
-    	univ_age = univ_age_p + 1.5*univ_age_T1*(scale_ratio-1.0)*(scale/scale_T1)**1.5
+    else IF (((rho_out_avg + rho_dark_avg) > (rad_out_avg + rho_out_avg*eps_avg)).and.((rho_out_avg + rho_dark_avg)*Density >= cosmo_constant/(8.0*pi))) THEN
     	univ_age_T2 = univ_age
     	scale_T2 = scale
-    	!PRINT *, 'Matter Dominated Universe'
-    else IF (((rho_out_avg + rho_dark_avg) > (rad_out_avg + rho_out_avg*epsilon(i,j,k))).and.((rho_out_avg + rho_dark_avg)*Density < cosmo_constant/(8.0*pi))) THEN
-    	!univ_age = 1.0/(HH_temp*Second)
-    	univ_age = univ_age_p + (scale_ratio-1.0)*(scale/scale_T2)*(((HH_avg_p-HH_avg)/(delta_univ_age*HH_avg**2))*LOG(scale/scale_T2) + 1.0/(HH_avg*(scale/scale_T2)))
-        !PRINT *, 'Dark Energy Dominated Universe'
+    END IF
+    univ_age_dt = univ_age - univ_age_p
+
+    ! Background age check: the exact age of the homogeneous background at the run's mean scale
+    ! factor, t = itime + integral of d(ln a)/H with H^2 = (8 pi G/3)(irad a^-4 + (irho + irho_dark)
+    ! a^-3) + Lambda/3 (Simpson's rule in ln a; a = 1 at the start). It depends only on a, so it is
+    ! the same in every box. age_check = univ_age/univ_age_bg - 1 stays small (~1e-4) while the
+    ! grid-averaged expansion follows the background, and grows if perturbations or nonlinear
+    ! structure contaminate it.
+    univ_age_bg = itime
+    IF (scale > 1.0) THEN
+       n_bg = 2000
+       lna_bg = LOG(scale)
+       h_bg = lna_bg/n_bg
+       sum_bg = 0.0
+       DO i = 0, n_bg
+          x_bg = i*h_bg
+          w_bg = 2.0
+          IF (MOD(i,2) == 1) w_bg = 4.0
+          IF ((i == 0) .or. (i == n_bg)) w_bg = 1.0
+          sum_bg = sum_bg + w_bg/SQRT((8.0*pi/3.0)*Density*(irad*EXP(-4.0*x_bg) &
+                   + (irho + irho_dark)*EXP(-3.0*x_bg)) + cosmo_constant/3.0)
+       END DO
+       univ_age_bg = itime + sum_bg*h_bg/3.0
+    END IF
+    IF (univ_age_bg > 0.0) THEN
+       age_check = univ_age/univ_age_bg - 1.0
+    ELSE
+       age_check = 0.0   ! itime = 0 and no expansion yet (flat-space tests)
     END IF
     
     DO k = kstart, kend
@@ -509,6 +577,15 @@ subroutine analysis3(CCTK_ARGUMENTS)
           igg3(2,1) = igxy(i,j,k)
           igg3(3,1) = igxz(i,j,k)
           igg3(3,2) = igyz(i,j,k)
+          ! gamma^ij = g^ij - g^ti g^tj / g^tt: the ig** hold the spatial block of the 4-inverse
+          igt3(1) = igtx(i,j,k)
+          igt3(2) = igty(i,j,k)
+          igt3(3) = igtz(i,j,k)
+          do aa1 = 1, 3
+            do bb1 = 1, 3
+              igg3(aa1,bb1) = igg3(aa1,bb1) - igt3(aa1)*igt3(bb1)/igtt(i,j,k)
+            end do
+          end do
           
           kk3(1,1) = kxx(i,j,k)
     	  kk3(2,2) = kyy(i,j,k)
@@ -539,17 +616,24 @@ subroutine analysis3(CCTK_ARGUMENTS)
           		DO o = 1,3
           			DO p = 1,3
           				KijKij = KijKij + igg3(m,o)*igg3(n,p)*kk3(m,n)*kk3(o,p)
-          				Kijhij = Kijhij + h(m,n)*igg3(m,o)*igg3(n,p)*kk3(o,p)
-          				hijhij = hijhij + h(m,n)*igg3(m,o)*igg3(n,p)*h(o,p)
           			END DO
           		END DO
           	END DO
           END DO
           
+          ! Normalised GW energy density, Garrison & Ramirez 2017 (CQG 34 145008) eq. (39):
+          !   Omega_N = [2 a^2 KijKij + 4 a Hc K + 6 Hc^2 - (a K + 3 Hc)^2] / (6 Hc^2)
+          ! with a = lapse (alp_avg) and Hc = alpha*H the Hubble rate in coordinate time (the
+          ! paper used alpha = 1, where Hc = H). The paper's 1/a^4 comes from contracting K_ij with
+          ! delta^ij; KijKij here is contracted with the physical inverse metric, so it is absent.
+          ! Sign: eqs. (36)-(38) give the bracket with a plus sign (it vanishes on the FRW
+          ! background, K_ij = -H gamma_ij, and is positive for tensor perturbations); the minus
+          ! in the printed eq. (39) is taken to be a typo.
           IF (HH_temp > 0.0) THEN
-          	gw_energy_density(i,j,k) = (alp_avg/(3.0*HH_temp**2.0))*(alp_avg*KijKij - &
-          	                            HH_temp*Kijhij*(aa_out_avg**2 + 1.0/aa_out_avg**2) - &
-          	                            hijhij*HH_temp**2/alp_avg)
+          	HHc = alp_avg*HH_temp
+          	gw_energy_density(i,j,k) = (2.0*alp_avg**2*KijKij + 4.0*alp_avg*HHc*TrK(i,j,k) + &
+          	                            6.0*HHc**2 - (alp_avg*TrK(i,j,k) + 3.0*HHc)**2) / &
+          	                           (6.0*HHc**2)
           END IF
           
           IF ((rho_c > 0.0).AND.(TrK(i,j,k) < 0.0)) THEN 
@@ -591,7 +675,11 @@ subroutine analysis3(CCTK_ARGUMENTS)
     END DO
     
     delta = (rho_norm + rho_dark_norm)/2.80114e-27 - 1.0
-    delta_dot = (rho_norm + rho_dark_norm - rho_norm_p - rho_dark_norm_p)/(2.80114e-27 * (univ_age-univ_age_p)) + 6.68231e-18
+    IF (univ_age > univ_age_p) THEN
+       delta_dot = (rho_norm + rho_dark_norm - rho_norm_p - rho_dark_norm_p)/(2.80114e-27 * (univ_age-univ_age_p)) + 6.68231e-18
+    ELSE
+       delta_dot = 6.68231e-18   ! no age increment (iteration 0): no density-rate term
+    END IF
     
     HH_true = 3.085678e19*(HH_avg + (delta_dot/(3.0*(1.0+delta))))
     

@@ -587,7 +587,8 @@ for(k=kstart; k < kend; k++)
               for(l=1; l < 4; l++) {
                  for(m=1; m < 4; m++) {
      
-     			   Ricci[a][b] += bssn_ginv[0][0][c][l][index]*(bssn_Chris1[m][c][a]*bssn_Chris2[b][m][l] +
+     			   /* first term as in Evolution-BSSN.c (it repeated the third term) */
+     			   Ricci[a][b] += bssn_ginv[0][0][c][l][index]*(bssn_Chris1[m][a][c]*bssn_Chris2[m][l][b] +
      			                  bssn_Chris1[m][c][b]*bssn_Chris2[a][m][l] +
      			                  bssn_Chris1[m][c][a]*bssn_Chris2[b][m][l]);
                    }

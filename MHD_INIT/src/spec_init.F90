@@ -143,16 +143,29 @@ contains
     maxk2 = 0.0
     maxk3 = 0.0
     
-    do kx = 0, freq_max
-    	
-    	maxk1 = maxk1 + SQRT(2.0)*(kx*(wcx+wcy+wcz)/(3.0*HH_geo))**scalar_spec
-    		
-    	maxk2 = maxk2 + SQRT(2.0)*(kx*(wcx+wcy+wcz)/(3.0*HH_geo))**vector_spec
-    		
-    	maxk3 = maxk3 + SQRT(2.0)*(kx*(wcx+wcy+wcz)/(3.0*HH_geo))**velocity_spec
-    
+    ! rms normalisation (Dec 2026): rho_pert, rho_dark_pert and temp_pert are the rms fractional
+    ! perturbations, maxvel the rms speed |u| and maxbb the rms |B| (Gauss), at every resolution.
+    ! A scalar is 3 planes x freq_max cosine modes of amplitude A*(k w/H)**spec, rms
+    ! A*sqrt(1.5*sum a_k^2); a vector has 3 such components, rms |V| = A*sqrt(4.5*sum a_k^2).
+    ! (Before, the amplitudes were divided by sqrt(2)*sum a_k, the peak, so the rms fell as
+    ! freq_max = N/4 grew: scalars as sqrt(freq_max)/(freq_max+1), velocity heating as 1/freq_max.)
+    do kx = 1, freq_max
+
+    	maxk1 = maxk1 + (kx*(wcx+wcy+wcz)/(3.0*HH_geo))**(2.0*scalar_spec)
+
+    	maxk2 = maxk2 + (kx*(wcx+wcy+wcz)/(3.0*HH_geo))**(2.0*vector_spec)
+
+    	maxk3 = maxk3 + (kx*(wcx+wcy+wcz)/(3.0*HH_geo))**(2.0*velocity_spec)
+
     end do
-    
+
+    maxk1 = SQRT(1.5*maxk1)
+    maxk2 = SQRT(4.5*maxk2)
+    maxk3 = SQRT(4.5*maxk3)
+    if (maxk1 <= 0.0) maxk1 = 1.0
+    if (maxk2 <= 0.0) maxk2 = 1.0
+    if (maxk3 <= 0.0) maxk3 = 1.0
+
     mass = rho_pert*irho*Density/maxk1
     mass_d = rho_dark_pert*irho_dark*Density/maxk1
     temp_p = temp_pert*temp0/maxk1
@@ -170,13 +183,8 @@ contains
     do n = 1, freq_max
     
     	w0 = n*wcz
-    	seed1 = INT(xx(1))
-    	seed2 = INT(xx(2))
-        call RANDOM_SEED(seed1)
-        call RANDOM_NUMBER(rand1)
-        call RANDOM_SEED(seed2)
-        call RANDOM_NUMBER(rand2)
-        
+        rand1 = coord_rand(xx(1), lx, cctk_delta_space(1))
+        rand2 = coord_rand(xx(2), ly, cctk_delta_space(2))
     	phi0(1) = (w0*(xx(3)+lz*(phase(1)+rand1+rand2-1.5)))*Meter + golden*(n-1)
     	phi0(2) = (w0*(xx(3)+lz*(phase(2)+rand1+rand2-1.5)))*Meter + golden*(n-1)
     	phi0(3) = (w0*(xx(3)+lz*(phase(3)+rand1+rand2-1.5)))*Meter + golden*(n-1)
@@ -213,12 +221,8 @@ contains
     do n = 1, freq_max
     
         w0 = n*wcy
-        seed1 = INT(xx(1))
-    	seed2 = INT(xx(3))
-        call RANDOM_SEED(seed1)
-        call RANDOM_NUMBER(rand1)
-        call RANDOM_SEED(seed2)
-        call RANDOM_NUMBER(rand2)
+        rand1 = coord_rand(xx(1), lx, cctk_delta_space(1))
+        rand2 = coord_rand(xx(3), lz, cctk_delta_space(3))
         phi0(8) = (w0*(xx(2)+ly*(phase(8)+rand1+rand2-1.5)))*Meter + golden*(n-1)
     	phi0(9) = (w0*(xx(2)+ly*(phase(9)+rand1+rand2-1.5)))*Meter + golden*(n-1)
     	phi0(10) = (w0*(xx(2)+ly*(phase(10)+rand1+rand2-1.5)))*Meter + golden*(n-1)
@@ -253,12 +257,8 @@ contains
     do n = 1, freq_max
     
         w0 = n*wcx
-        seed1 = INT(xx(2))
-    	seed2 = INT(xx(3))
-        call RANDOM_SEED(seed1)
-        call RANDOM_NUMBER(rand1)
-        call RANDOM_SEED(seed2)
-        call RANDOM_NUMBER(rand2)
+        rand1 = coord_rand(xx(2), ly, cctk_delta_space(2))
+        rand2 = coord_rand(xx(3), lz, cctk_delta_space(3))
         phi0(15) = (w0*(xx(1)+lx*(phase(15)+rand1+rand2-1.5)))*Meter + golden*(n-1)
     	phi0(16) = (w0*(xx(1)+lx*(phase(16)+rand1+rand2-1.5)))*Meter + golden*(n-1)
     	phi0(17) = (w0*(xx(1)+lx*(phase(17)+rand1+rand2-1.5)))*Meter + golden*(n-1)
@@ -349,7 +349,7 @@ contains
     
     do m = 0,3
      do n = 0,3
-    	Tvac(m,n) = cosmo_constant*g_inv(m,n)/(8.0*pi)
+    	Tvac(m,n) = -cosmo_constant*g_inv(m,n)/(8.0*pi) ! sign as in SpecGRMHD/Evolution-Dark.c
    	 end do
     end do
     

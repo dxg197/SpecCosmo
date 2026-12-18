@@ -22,6 +22,7 @@
 #endif
 
 int CCTKi_terminate_flag = 0;
+static int nan_stop = 0; /* NaNChecker asked to terminate: keep the last good checkpoint */
 static volatile sig_atomic_t got_signal = 0;
 static double t_start = 0;
 
@@ -128,7 +129,7 @@ CCTK_INT CheckVarsForNaN(CCTK_POINTER_TO_CONST cctkGH, CCTK_INT report_max, CCTK
       fflush(stderr);
       MPI_Abort(MPI_COMM_WORLD, 2);
     }
-    if (action_if_found && CCTK_Equals(action_if_found, "terminate")) CCTKi_terminate_flag = 1;
+    if (action_if_found && CCTK_Equals(action_if_found, "terminate")) CCTKi_terminate_flag = nan_stop = 1;
   }
   return (CCTK_INT)gtotal;
 }
@@ -162,16 +163,21 @@ static int should_terminate(const cGH *GH) {
   int time_done = dt >= 0 ? GH->cctk_time >= c->cctk_final_time - 1.0e-8 * fabs(dt)
                           : GH->cctk_time <= c->cctk_final_time + 1.0e-8 * fabs(dt);
   int run_done = c->max_runtime > 0 && (MPI_Wtime() - t_start) / 60.0 >= c->max_runtime;
+  /* In the combined modes a criterion that was not set does not take part: cctk_final_time at or
+   * before the initial time (its default, -1) or max_runtime = 0. Otherwise terminate = "any" with
+   * the default final time stopped every run at iteration 0. */
+  int time_set = dt >= 0 ? c->cctk_final_time > c->cctk_initial_time : c->cctk_final_time < c->cctk_initial_time;
+  int run_set = c->max_runtime > 0;
   int r;
   const char *t = c->terminate;
   if (CCTK_Equals(t, "never")) r = 0;
   else if (CCTK_Equals(t, "iteration")) r = it_done;
   else if (CCTK_Equals(t, "time")) r = time_done;
   else if (CCTK_Equals(t, "runtime")) r = run_done;
-  else if (CCTK_Equals(t, "any")) r = it_done || time_done || run_done;
-  else if (CCTK_Equals(t, "either")) r = it_done || time_done;
-  else if (CCTK_Equals(t, "all")) r = it_done && time_done && run_done;
-  else r = it_done && time_done; /* both */
+  else if (CCTK_Equals(t, "any")) r = it_done || (time_set && time_done) || run_done;
+  else if (CCTK_Equals(t, "either")) r = it_done || (time_set && time_done);
+  else if (CCTK_Equals(t, "all")) r = it_done && (!time_set || time_done) && (!run_set || run_done);
+  else r = it_done && (!time_set || time_done); /* both */
   /* graceful stop: signal, STOP file in the output directory, or a physics/NaN request */
   int ext = CCTKi_terminate_flag || got_signal;
   if (CCTKi_MyProc() == 0) {
@@ -270,8 +276,11 @@ int main(int argc, char **argv) {
     CCTKi_Shutdown(0);
   }
 
-  /* grid hierarchy */
-  cGH *GH = calloc(1, sizeof(cGH));
+  /* grid hierarchy (in GPU managed memory when the physics runs on the GPU: loops read it) */
+  CCTKi_ChooseGpuPhysics(nprocs);
+  cGH *GH = CCTKi_DataAlloc(sizeof(cGH));
+  if (!GH) CCTKi_Fatal("out of memory");
+  memset(GH, 0, sizeof(cGH));
   CCTKi_GH = GH;
   for (const cctki_thorn_desc *t = CCTKi_thorn_table; t->thorn; t++) t->groups();
   CCTKi_FinishGroupRegistration();
@@ -323,9 +332,15 @@ int main(int argc, char **argv) {
     CCTKi_ScheduleTraverse("POSTRESTRICTINITIAL", GH);
     CCTKi_ScheduleTraverse("POSTINITIAL", GH);
     CCTKi_ScheduleTraverse("POSTPOSTINITIAL", GH);
+    if (cctki_par_carpet_.init_fill_timelevels) {
+      CCTKi_FillPastTimeLevels(GH);
+      if (rank == 0) { printf("INFO (driver): copied the initial data into the past time levels\n"); fflush(stdout); }
+    }
     CCTKi_ScheduleTraverse("CPINITIAL", GH);
+    CCTKi_GpuDataToHost();
     CCTKi_ScheduleTraverse("ANALYSIS", GH);
     CCTKi_OutputGH(GH);
+    CCTKi_GpuDataToDevice();
     if (cctki_par_ioutil_.checkpoint_ID) CCTKi_Checkpoint(GH, "initial data");
   }
 
@@ -339,8 +354,10 @@ int main(int argc, char **argv) {
     CCTKi_ScheduleTraverse("EVOL", GH);
     CCTKi_ScheduleTraverse("POSTSTEP", GH);
     CCTKi_ScheduleTraverse("CHECKPOINT", GH);
+    CCTKi_GpuDataToHost();
     CCTKi_ScheduleTraverse("ANALYSIS", GH);
     CCTKi_OutputGH(GH);
+    CCTKi_GpuDataToDevice();
     int every = cctki_par_ioutil_.checkpoint_every;
     double hours = cctki_par_ioutil_.checkpoint_every_walltime_hours;
     int do_cp = every > 0 && GH->cctk_iteration % every == 0;
@@ -361,10 +378,13 @@ int main(int argc, char **argv) {
     fflush(stdout);
   }
   CCTKi_ScheduleTraverse("TERMINATE", GH);
-  if (cctki_par_ioutil_.checkpoint_on_terminate) CCTKi_Checkpoint(GH, "terminate");
+  if (nan_stop) {
+    if (rank == 0) fprintf(stderr, "NaNChecker stopped the run: no checkpoint is written on termination, so the last "
+                                   "good checkpoint is kept (exit code 3)\n");
+  } else if (cctki_par_ioutil_.checkpoint_on_terminate) CCTKi_Checkpoint(GH, "terminate");
   CCTKi_ScheduleTraverse("SHUTDOWN", GH);
   CCTKi_IOFinish(GH);
   if (rank == 0 && CCTK_Equals(cctki_par_cactus_.cctk_timer_output, "full")) CCTKi_TimersReport();
   if (rank == 0) printf("Done.\n");
-  CCTKi_Shutdown(0);
+  CCTKi_Shutdown(nan_stop ? 3 : 0);
 }

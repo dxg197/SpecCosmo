@@ -13,6 +13,9 @@
 #include "Slab.h"
 #include <fftw3-mpi.h>
 
+#ifdef SPECCOSMO_STANDALONE
+#include "speccosmo_specderiv.h"  /* GPU spectral derivatives */
+#endif
 #ifdef CCTK_MPI
 
 /* Find out which driver to use */
@@ -82,6 +85,10 @@ void SpecDeriv_Scalar_Derivative2( CCTK_ARGUMENTS, CCTK_REAL ***scalar2 )
 	jend   = cctk_lsh[1];
 	kend   = cctk_lsh[2];
     
+#ifdef SPECCOSMO_STANDALONE
+    if (SpecCosmo_SpecDeriv_Direct(cctkGH, "Scalar2", (void *)scalar2)) return;
+#endif
+
     for(k=0; k < kend; k++)
 	{
 		for(j=0; j < jend; j++)
@@ -129,6 +136,9 @@ void SpecDeriv_SpecGalMethod_Scalar2( CCTK_ARGUMENTS )
 {
     DECLARE_CCTK_ARGUMENTS
     DECLARE_CCTK_PARAMETERS
+#ifdef SPECCOSMO_STANDALONE
+    if (SpecCosmo_SpecDeriv(cctkGH, "Scalar2")) return;
+#endif
     //  Declare and initialize variables
     CCTK_INT i, j, k, d, ierr, handle, rank;
     ptrdiff_t sizex, sizey, sizez;
@@ -403,21 +413,21 @@ void SpecDeriv_SpecGalMethod_Scalar2( CCTK_ARGUMENTS )
                 
                 // Dealias using truncation (2/3 rule)
                  
-                 if (( waveElementi > (2.0*sizex/3.0) ) || ( waveElementi < (sizex/3.0) )) {
+                 if (( waveElementi > (sizex/3.0) ) && ( waveElementi < (2.0*sizex/3.0) )) {
                  	Derivative_SGM1[i + j*sizex + k*sizex*sizey] = 0.0;
                  	Derivative_SGM11[i + j*sizex + k*sizex*sizey] = 0.0;
                  	Derivative_SGM12[i + j*sizex + k*sizex*sizey] = 0.0;
                  	Derivative_SGM13[i + j*sizex + k*sizex*sizey] = 0.0;
                  }
                  
-                 if (( waveElementj > (2.0*sizey/3.0) ) || ( waveElementj < (sizey/3.0) )) {
+                 if (( waveElementj > (sizey/3.0) ) && ( waveElementj < (2.0*sizey/3.0) )) {
                  	Derivative_SGM2[i + j*sizex + k*sizex*sizey] = 0.0;
                  	Derivative_SGM22[i + j*sizex + k*sizex*sizey] = 0.0;
                  	Derivative_SGM12[i + j*sizex + k*sizex*sizey] = 0.0;
                  	Derivative_SGM23[i + j*sizex + k*sizex*sizey] = 0.0;
                  }
                  
-                 if (( waveElementk > (2.0*sizez/3.0) ) || ( waveElementk < (sizez/3.0) )) {
+                 if (( waveElementk > (sizez/3.0) ) && ( waveElementk < (2.0*sizez/3.0) )) {
                  	Derivative_SGM3[i + j*sizex + k*sizex*sizey] = 0.0;
                  	Derivative_SGM33[i + j*sizex + k*sizex*sizey] = 0.0;
                  	Derivative_SGM13[i + j*sizex + k*sizex*sizey] = 0.0;

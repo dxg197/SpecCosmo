@@ -23,3 +23,24 @@ CCTK_INT compression_level "gzip compression level for datasets (0 = none)"
 BOOLEAN checkpoint "Use HDF5 for checkpointing"
 {
 } "yes"
+KEYWORD out_when "When to write HDF5 output (and the spectra that follow it): every out_every iterations, or at values of the time, the scale factor or the age of the universe (the last two from MHD_Analysis)"
+{
+  "iteration"    :: "every out_every iterations"
+  "time"         :: "when the simulation time reaches a value in out_at, or passes a multiple of out_dlog in ln(time)"
+  "scale_factor" :: "when the scale factor reaches a value in out_at, or passes a multiple of out_dlog in ln(a)"
+  "age"          :: "when the age reaches a value in out_at (seconds), or passes a multiple of out_dlog in ln(age)"
+} "iteration"
+STRING out_at "With out_when = time, scale_factor or age: the values at which to write, e.g. \"1.5 2 5 10\" (empty: use out_dlog)"
+{
+  ".*" :: "Space-separated numbers"
+} ""
+CCTK_REAL out_dlog "With out_when = time, scale_factor or age and no out_at: write whenever the logarithm passes a multiple of this (0.1 = every 10.5%)"
+{
+  0:* :: ""
+} 0.1
+KEYWORD xdmf_time "Time axis written to the XDMF index for ParaView/VisIt"
+{
+  "time"         :: "simulation time"
+  "scale_factor" :: "scale factor (MHD_Analysis)"
+  "age"          :: "age of the universe (MHD_Analysis)"
+} "time"

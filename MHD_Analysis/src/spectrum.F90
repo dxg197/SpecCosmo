@@ -85,10 +85,9 @@ subroutine analysis4(CCTK_ARGUMENTS)
        call CCTK_WARN(1,"Reduction of gwspec_PSD failed!");
     endif
         
-    if ((npstrain > 0.0).and.(npgwspec > 0.0)) then
-      strain_avg = strain_avg/npstrain
-	  gwspec_avg = gwspec_avg/npgwspec
-	endif
+    ! normalised independently (strain_avg stayed a sum when gwspec was all zero)
+    if (npstrain > 0.0) strain_avg = strain_avg/npstrain
+    if (npgwspec > 0.0) gwspec_avg = gwspec_avg/npgwspec
  
     
 end subroutine analysis4

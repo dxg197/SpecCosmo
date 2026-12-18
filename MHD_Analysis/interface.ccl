@@ -110,9 +110,20 @@ CCTK_REAL scale_factor TYPE=Scalar Timelevels=2
 }
 
 
+# phase-transition bookkeeping (transition.c); grid scalars so that checkpoints carry them
+CCTK_REAL transition_state TYPE=Scalar Timelevels=1
+{
+        trans_a_last
+        trans_EW_final
+        trans_QCD_final
+} "Scale factor of the last injection and the EW/QCD window ends (0 = not yet set)"
+
 CCTK_REAL real_time TYPE=Scalar Timelevels=1
 {
         actual_time
+        univ_age_dt
+        univ_age_bg
+        age_check
         time_step
         univ_age_T1
         univ_age_T2

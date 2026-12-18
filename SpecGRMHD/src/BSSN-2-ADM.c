@@ -7,14 +7,15 @@
 #include <stdio.h>
 #include <math.h>
 #include <stdlib.h>
+#include "sc_parfor.h"
 
 /* Calc ADM Variables */
   
 void calcadm(CCTK_ARGUMENTS);
-int sgn(CCTK_REAL v);
-CCTK_REAL determinant(CCTK_REAL a[4][4], CCTK_REAL k);
-void cofactor(CCTK_REAL num[4][4], CCTK_REAL inverse[4][4], CCTK_REAL f);
-void transpose(CCTK_REAL num[4][4], CCTK_REAL fac[4][4], CCTK_REAL inverse[4][4], CCTK_REAL r);
+SC_HD int sgn(CCTK_REAL v);
+SC_HD CCTK_REAL determinant(CCTK_REAL a[4][4], CCTK_REAL k);
+SC_HD void cofactor(CCTK_REAL num[4][4], CCTK_REAL inverse[4][4], CCTK_REAL f);
+SC_HD void transpose(CCTK_REAL num[4][4], CCTK_REAL fac[4][4], CCTK_REAL inverse[4][4], CCTK_REAL r);
 
 void calcadm(CCTK_ARGUMENTS)
 {
@@ -46,12 +47,8 @@ void calcadm(CCTK_ARGUMENTS)
 
 /* Do the */
 
-for(k=0; k < sizez; k++)
-	{
-		for(j=0; j < sizey; j++)
-		{
-			for(i=0; i < sizex; i++)
-			{
+SC_LOOP3(k, 0, sizez, j, 0, sizey, i, 0, sizex)
+{
 			
 			index = CCTK_GFINDEX3D( cctkGH, i, j, k );
 			
@@ -125,7 +122,6 @@ for(k=0; k < sizez; k++)
     sqrtdetg[index] = alpha[index] * sqrt(fabs(dtg));
     
         }
-     }
-  }
+SC_LOOP3_END
 }
 

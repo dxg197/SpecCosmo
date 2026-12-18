@@ -84,6 +84,7 @@ void CCTKi_RegisterGroup(int gid, const char *thorn, const char *impl, const cha
 void CCTKi_FinishGroupRegistration(void);
 void CCTKi_SetGroupStorage(int gid, int ntl);
 void CCTKi_CycleTimeLevels(cGH *GH);
+void CCTKi_FillPastTimeLevels(cGH *GH);
 void *CCTKi_VarPtr(int vi, int tl);       /* allocates lazily within active levels */
 size_t CCTKi_VarTypeSizeBytes(int vartype);
 int  CCTKi_GroupIndexByName(const char *thorn_ctx, const char *name);
@@ -163,6 +164,21 @@ double CCTKi_WallTime(void);
 /* misc helpers */
 char *CCTKi_Strdup(const char *s);
 int CCTKi_Strcmpi(const char *a, const char *b);
+/* GPU (gpu.c): whether the physics runs on the GPU, and memory reachable from it if so */
+extern int CCTKi_gpu_physics;
+extern int CCTKi_gpu_loops;
+int CCTKi_GpuLoopSelected(const char *file, int line);
+/* gpu.c: with the physics on the GPU, move all grid data to the CPU before routines that run
+ * there (MHD_Analysis, output) and back afterwards; no-ops otherwise */
+void CCTKi_GpuDataToHost(void);
+void CCTKi_GpuDataToDevice(void);
+int CCTKi_GpuReduce(const cGH *GH, const double *data, const int lo[3], const int hi[3], int weighted, double res[9]);
+void CCTKi_ChooseGpuPhysics(int nprocs);
+void *CCTKi_DataAlloc(size_t bytes);
+void CCTKi_DataFree(void *p);
+void *CCTKi_GpuMalloc(size_t bytes);
+void CCTKi_GpuFree(void *p);
+void CCTKi_GpuLoopFailed(const char *file, int line, const char *what) __attribute__((noreturn));
 void CCTKi_Fatal(const char *fmt, ...) __attribute__((noreturn, format(printf,1,2)));
 void CCTKi_Shutdown(int code) __attribute__((noreturn));
 

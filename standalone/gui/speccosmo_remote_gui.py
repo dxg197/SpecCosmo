@@ -4,6 +4,7 @@ a dialog to manage remote computers and a window that lists remote jobs.
 All network work happens in background threads; results come back through Tk's event loop."""
 import os
 import queue
+import sys
 import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
@@ -27,6 +28,8 @@ def _pump(root):
                 fn(arg)
             except tk.TclError:
                 pass  # the window it belonged to was closed meanwhile
+            except Exception as e:  # noqa: BLE001 - keep delivering later results
+                print("SpecCosmo: error in a background-task callback: %r" % (e,), file=sys.stderr)
     except queue.Empty:
         pass
     root.after(100, _pump, root)
@@ -107,10 +110,13 @@ class RemotePanel(ttk.LabelFrame):
         if not name:
             return
         p = R.get_profile(name)
-        if p.get("partition") and not self.partition.get():
-            self.partition.set(p["partition"])
-        if p.get("account") and not self.account.get():
-            self.account.set(p["account"])
+        changed = name != getattr(self, "_defaults_for", None)
+        self._defaults_for = name
+        # a different computer: its own partition and account (another cluster's would be rejected)
+        if changed or not self.partition.get():
+            self.partition.set(p.get("partition") or "")
+        if changed or not self.account.get():
+            self.account.set(p.get("account") or "")
 
     def log(self, msg):
         _results.put((self.app.remote_log, msg))  # may be called from a worker thread
@@ -131,7 +137,7 @@ class RemotePanel(ttk.LabelFrame):
                                       "HH:MM:SS (or D-HH:MM:SS).", parent=self)
             return
         gpus = self.gpus.get().strip()
-        gpus = None if gpus in ("", "0") else gpus
+        gpus = None if gpus == "" else gpus  # empty: the computer's setting; "0": CPUs even if it has GPUs
         par = self.app.par_path
         self.submit_btn.configure(state="disabled")
         self.app.status.set("Submitting to %s…" % name)
@@ -326,8 +332,8 @@ class JobsWindow(tk.Toplevel):
         b = ttk.Frame(self, padding=(8, 0))
         b.pack(fill="x")
         for text, cmd in (("Refresh", self.refresh), ("Show log", self.show_log), ("Stop (checkpoint)", self.stop),
-                          ("Cancel", self.cancel), ("Fetch results…", self.fetch), ("Resume", self.resume),
-                          ("Remove from list", self.forget)):
+                          ("Cancel", self.cancel), ("Analyze (no download)", self.analyze), ("Fetch results…", self.fetch),
+                          ("Resume", self.resume), ("Remove from list", self.forget)):
             ttk.Button(b, text=text, command=cmd).pack(side="left", padx=(0, 6))
         self.out = tk.Text(self, wrap="none", height=14, font=("Menlo" if os.uname().sysname == "Darwin" else "Monospace", 10),
                            background="#111", foreground="#e8e8e8")
@@ -405,6 +411,12 @@ class JobsWindow(tk.Toplevel):
         if jid and messagebox.askyesno(APP, "Cancel %s now? Without a checkpoint the run cannot be resumed."
                                        % jid, parent=self):
             self._job_action("Cancelling", R.cancel)
+
+    def analyze(self):
+        """Plot and summarize the job's output on the Results tab; the remote computer reduces it."""
+        jid = self.selected()
+        if jid:
+            self.app.analyze_job(jid)
 
     def fetch(self):
         jid = self.selected()

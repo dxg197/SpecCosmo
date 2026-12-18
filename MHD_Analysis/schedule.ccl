@@ -3,6 +3,7 @@
 
 STORAGE: output 
 STORAGE: real_time
+STORAGE: transition_state
 STORAGE: analytic
 STORAGE: coordinates
 STORAGE: scale_factor[2]
@@ -26,6 +27,11 @@ schedule analysis2 at ANALYSIS after analysis1 before analysis3
   READS: SpecGRMHD::bssn_variables(Everywhere)
   WRITES: MHD_Analysis::real_time(Everywhere)
 } "Calculate interesting data"
+
+schedule MHD_Analysis_LatestBackground AT PRESTEP
+{
+  LANG: C
+} "Make the latest background values (scale factor, TrK_avg, ...) current for the evolution"
 
 schedule analysis3 at ANALYSIS after analysis2
 {
@@ -73,13 +79,16 @@ schedule Expansion at ANALYSIS after analysis4
 
 if (calc_transition) {
 
-schedule Transition IN GRMHD_RHS before bssn_RHS 
+# once per step, after the latest background and the radiation reset: the previous step's end state is
+# on time level 1 then; Add_Velocity writes time levels 0 and 1
+schedule Transition AT PRESTEP AFTER (MHD_Analysis_LatestBackground SpecGRMHD_RadiationReset)
 {
   LANG: C
   READS: MHD_Analysis::output(Everywhere)
   READS: SpecGRMHD::calcvars(Everywhere)
   WRITES: SpecGRMHD::evolvevars(Everywhere)
   WRITES: SpecGRMHD::calcvars(Everywhere)
+  WRITES: MHD_Analysis::transition_state(Everywhere)
 } "Calculate New Grid Size"
 
 }

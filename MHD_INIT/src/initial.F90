@@ -123,15 +123,15 @@ subroutine grmhd_initial(CCTK_ARGUMENTS)
   call cctk_coordrange(ierr, cctkgh, xmin, xmax, -1, "x", "cart3d")
   xmin = xmin0 + 0.5*cctk_delta_space(1)*(2*cctk_nghostzones(1)-1)
   xmax = xmax0 - 0.5*cctk_delta_space(1)*(2*cctk_nghostzones(1)-1)
-  lx = xmax0 - xmin0 
+  lx = (cctk_gsh(1) - 2*cctk_nghostzones(1))*cctk_delta_space(1) ! periodic length N*dx (was xmax0 - xmin0, which includes the ghost zones)
   call cctk_coordrange(ierr, cctkgh, ymin, ymax, -1, "y", "cart3d")
   ymin = ymin0 + 0.5*cctk_delta_space(2)*(2*cctk_nghostzones(2)-1)
   ymax = ymax0 - 0.5*cctk_delta_space(2)*(2*cctk_nghostzones(2)-1)
-  ly = ymax0 - ymin0 
+  ly = (cctk_gsh(2) - 2*cctk_nghostzones(2))*cctk_delta_space(2) ! periodic length N*dy (was ymax0 - ymin0, which includes the ghost zones)
   call cctk_coordrange(ierr, cctkgh, zmin, zmax, -1, "z", "cart3d")
   zmin = zmin0 + 0.5*cctk_delta_space(3)*(2*cctk_nghostzones(3)-1)
   zmax = zmax0 - 0.5*cctk_delta_space(3)*(2*cctk_nghostzones(3)-1)
-  lz = zmax0 - zmin0 
+  lz = (cctk_gsh(3) - 2*cctk_nghostzones(3))*cctk_delta_space(3) ! periodic length N*dz (was zmax0 - zmin0, which includes the ghost zones)
   !
   shape(:) = cctk_lsh(:)
   zero = 0.0

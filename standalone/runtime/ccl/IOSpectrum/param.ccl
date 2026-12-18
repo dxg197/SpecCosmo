@@ -1,0 +1,27 @@
+private:
+CCTK_INT out_every "Power spectra every N iterations (-1 = whenever HDF5 output is written, 0 = never)"
+{
+  -1:* :: ""
+} -1
+STRING out_vars "Variables for power spectra (empty = the HDF5 output variables, except those that already hold spectra)"
+{
+  ".*" :: "Space-separated list of variables or groups"
+} ""
+BOOLEAN vectors "Treat x, y, z components of the same group (e.g. b_x_out, b_y_out, b_z_out) as one vector field"
+{
+} "yes"
+BOOLEAN component_spectra "With vectors: also write the spectrum of each component"
+{
+} "no"
+BOOLEAN vector_magnitude "With vectors: also write the spectrum of the magnitude |V|"
+{
+} "no"
+BOOLEAN subtract_mean "Subtract the mean before transforming (the k = 0 mode is always reported separately)"
+{
+} "yes"
+BOOLEAN ascii "Write a text file per spectrum (one block per output time)"
+{
+} "yes"
+BOOLEAN hdf5 "Write all spectra to spectra.h5"
+{
+} "yes"

@@ -5,17 +5,18 @@
 #include <stdio.h>
 #include <math.h>
 #include <stdlib.h> 
+#include "sc_parfor.h"
 
-CCTK_REAL determinant(CCTK_REAL a[4][4], CCTK_REAL k);
-void cofactor(CCTK_REAL num[4][4], CCTK_REAL inverse[4][4], CCTK_REAL f);
-void transpose(CCTK_REAL num[4][4], CCTK_REAL fac[4][4], CCTK_REAL inverse[4][4], CCTK_REAL r);
+SC_HD CCTK_REAL determinant(CCTK_REAL a[4][4], CCTK_REAL k);
+SC_HD void cofactor(CCTK_REAL num[4][4], CCTK_REAL inverse[4][4], CCTK_REAL f);
+SC_HD void transpose(CCTK_REAL num[4][4], CCTK_REAL fac[4][4], CCTK_REAL inverse[4][4], CCTK_REAL r);
  
-static CCTK_REAL determinant_laplace(CCTK_REAL a[4][4], CCTK_REAL k);
-static void cofactor_laplace(CCTK_REAL num[4][4], CCTK_REAL inverse[4][4], CCTK_REAL f);
+static SC_HD CCTK_REAL determinant_laplace(CCTK_REAL a[4][4], CCTK_REAL k);
+static SC_HD void cofactor_laplace(CCTK_REAL num[4][4], CCTK_REAL inverse[4][4], CCTK_REAL f);
 
 /* Closed-form determinant for k <= 4 (the 4x4 metric is inverted at every grid point, so the
    recursive Laplace expansion below dominated the run time); other sizes use the original code. */
-CCTK_REAL determinant(CCTK_REAL a[4][4], CCTK_REAL k)
+SC_HD CCTK_REAL determinant(CCTK_REAL a[4][4], CCTK_REAL k)
 {
   if (k == 1) return a[0][0];
   if (k == 2) return a[0][0]*a[1][1] - a[0][1]*a[1][0];
@@ -36,7 +37,7 @@ CCTK_REAL determinant(CCTK_REAL a[4][4], CCTK_REAL k)
 }
 
 /* Original recursive Laplace expansion (used for k > 4) */
-static CCTK_REAL determinant_laplace(CCTK_REAL a[4][4], CCTK_REAL k)
+static SC_HD CCTK_REAL determinant_laplace(CCTK_REAL a[4][4], CCTK_REAL k)
 {
   CCTK_REAL s = 1, det = 0, b[4][4];
   int i, j, m, n, c;
@@ -79,7 +80,7 @@ static CCTK_REAL determinant_laplace(CCTK_REAL a[4][4], CCTK_REAL k)
  
 /* Inverse of num (f x f). For f == 4 a closed-form adjugate built from 2x2 minors replaces the
    16 recursive 3x3 cofactors plus a recursive 4x4 determinant; same result to round-off. */
-void cofactor(CCTK_REAL num[4][4], CCTK_REAL inverse[4][4], CCTK_REAL f)
+SC_HD void cofactor(CCTK_REAL num[4][4], CCTK_REAL inverse[4][4], CCTK_REAL f)
 {
   if (f != 4) { cofactor_laplace(num, inverse, f); return; }
   CCTK_REAL (*a)[4] = num;
@@ -113,7 +114,7 @@ void cofactor(CCTK_REAL num[4][4], CCTK_REAL inverse[4][4], CCTK_REAL f)
 }
 
 /* Original cofactor/transpose route (used for f != 4) */
-static void cofactor_laplace(CCTK_REAL num[4][4], CCTK_REAL inverse[4][4], CCTK_REAL f)
+static SC_HD void cofactor_laplace(CCTK_REAL num[4][4], CCTK_REAL inverse[4][4], CCTK_REAL f)
 {
  CCTK_REAL b[4][4], fac[4][4];
  int p, q, m, n, i, j;
@@ -146,7 +147,7 @@ static void cofactor_laplace(CCTK_REAL num[4][4], CCTK_REAL inverse[4][4], CCTK_
   transpose(num, fac, inverse, f);
 }
 /*Finding transpose of matrix*/ 
-void transpose(CCTK_REAL num[4][4], CCTK_REAL fac[4][4], CCTK_REAL inverse[4][4], CCTK_REAL r)
+SC_HD void transpose(CCTK_REAL num[4][4], CCTK_REAL fac[4][4], CCTK_REAL inverse[4][4], CCTK_REAL r)
 {
   int i, j;
   CCTK_REAL b[4][4], d;

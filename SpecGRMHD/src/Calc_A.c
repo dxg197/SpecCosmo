@@ -434,19 +434,19 @@ void Calculate_A_SpecGalMethod_Vector( CCTK_ARGUMENTS )
             	
             	// Dealias using truncation (2/3 rule)
                  
-                 if (( waveElementi > (2.0*sizex/3.0) ) || ( waveElementi < (sizex/3.0) )) {
+                 if (( waveElementi > (sizex/3.0) ) && ( waveElementi < (2.0*sizex/3.0) )) {
                  	Derivative_SGM1x[i + j*sizex + k*sizex*sizey] = 0.0;
                  	Derivative_SGM1y[i + j*sizex + k*sizex*sizey] = 0.0;
                  	Derivative_SGM1z[i + j*sizex + k*sizex*sizey] = 0.0;
                  }
                  
-                 if (( waveElementj > (2.0*sizey/3.0) ) || ( waveElementj < (sizey/3.0) )) {
+                 if (( waveElementj > (sizey/3.0) ) && ( waveElementj < (2.0*sizey/3.0) )) {
                  	Derivative_SGM2x[i + j*sizex + k*sizex*sizey] = 0.0;
                  	Derivative_SGM2y[i + j*sizex + k*sizex*sizey] = 0.0;
                  	Derivative_SGM2z[i + j*sizex + k*sizex*sizey] = 0.0;
                  }
                  
-                 if (( waveElementk > (2.0*sizez/3.0) ) || ( waveElementk < (sizez/3.0) )) {
+                 if (( waveElementk > (sizez/3.0) ) && ( waveElementk < (2.0*sizez/3.0) )) {
                  	Derivative_SGM3x[i + j*sizex + k*sizex*sizey] = 0.0;
                  	Derivative_SGM3y[i + j*sizex + k*sizex*sizey] = 0.0;
                  	Derivative_SGM3z[i + j*sizex + k*sizex*sizey] = 0.0;
