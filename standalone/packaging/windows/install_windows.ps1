@@ -130,6 +130,14 @@ function BashSingleQuote([string]$v) { return "'" + $v.Replace("'", "'\''") + "'
 # turns a native command's stderr into a TERMINATING error even with 2>$null, so one notice from
 # wsl.exe (a proxy warning, a PATH translation warning) would kill the installer. WslOut runs with
 # Continue, drops stderr, strips the NULs of UTF-16 output and returns the non-empty lines.
+# On Windows 11 24H2 and later, wsl.exe in System32 is a stub until the WSL package is installed:
+# run without --install it asks "press any key to install" and waits 60 s, invisibly if captured.
+# Real WSL is the Store/MSI package in Program Files, or the inbox WSL of older builds.
+function Test-WslReal {
+    return ((Test-Path (Join-Path $env:ProgramFiles "WSL\wsl.exe")) -or
+            ([System.Environment]::OSVersion.Version.Build -lt 26100))
+}
+
 function WslOut([string[]]$wslArgs) {
     $prev = $ErrorActionPreference; $ErrorActionPreference = "Continue"
     try { $lines = @(& wsl.exe @wslArgs 2>$null) } catch { $lines = @() }
@@ -145,7 +153,9 @@ function ToWslPath([string]$winPath) {
     $prevP = $env:SC_WINPATH; $prevW = $env:WSLENV
     $env:SC_WINPATH = $winPath
     if ($env:WSLENV) { $env:WSLENV = "SC_WINPATH/p:" + $env:WSLENV } else { $env:WSLENV = "SC_WINPATH/p" }
-    try { $p = WslOut @("-d", $Distro, "--", "printenv", "SC_WINPATH") }
+    # @( ) is load-bearing: a function's one-element array arrives as a plain string, and [-1]
+    # of a string is its last CHARACTER, not its last line
+    try { $p = @(WslOut @("-d", $Distro, "--", "printenv", "SC_WINPATH")) }
     finally { $env:SC_WINPATH = $prevP; $env:WSLENV = $prevW }
     if ($p.Count -eq 0) { return "" }
     return [string]$p[-1]
@@ -201,6 +211,11 @@ function Collect-Diagnostics {
     Write-Host "   script     $PSCommandPath"
     Write-Host "   distro     $Distro"
     Write-Host "   archive    $Archive"
+    if (-not (Test-WslReal)) {
+        Write-Host "-- wsl"
+        Write-Host "   (WSL is not installed yet)"
+        return
+    }
     Write-Host "-- wsl"
     try { wsl.exe -l -v 2>&1 | ForEach-Object { Write-Host "   $_" } } catch { Write-Host "   <wsl -l -v failed>" }
     try { wsl.exe --status 2>&1 | ForEach-Object { Write-Host "   $_" } } catch { Write-Host "   <wsl --status failed>" }
@@ -277,12 +292,9 @@ function Ensure-WslFeatures {
 Ensure-WslFeatures
 
 function Get-Distros { return @(WslOut @("--list", "--quiet")) }
-# On Windows 11 24H2 and later, wsl.exe in System32 is a stub until the WSL package is installed: run
-# without --install it asks "press any key to install" and waits 60 s, invisibly if captured. So the
-# distros are listed only when real WSL is there (the Store package, or the Windows 10 inbox WSL).
-$wslReal = (Test-Path (Join-Path $env:ProgramFiles "WSL\wsl.exe")) -or ($build -lt 26100)
+# the distros are listed only when real WSL is there (see Test-WslReal)
 $haveDistros = @()
-if ($wslReal) { $haveDistros = Get-Distros }
+if (Test-WslReal) { $haveDistros = @(Get-Distros) }
 if ($haveDistros -notcontains $Distro) {
     Step "Installing the $Distro distribution"
     Say "Ubuntu downloads (about 500 MB) and then asks for a NEW Linux user name and password."
@@ -294,14 +306,20 @@ if ($haveDistros -notcontains $Distro) {
     & wsl.exe --install -d $Distro
     $instRc = $LASTEXITCODE
     $ErrorActionPreference = $prev
-    # Windows 10 (inbox WSL) returns at once and runs the Ubuntu setup in a SECOND window: wait for it.
-    $deadline = (Get-Date).AddMinutes(4)
-    $told = $false
-    while (((Get-Distros) -notcontains $Distro) -and ((Get-Date) -lt $deadline) -and ($instRc -eq 0)) {
-        if (-not $told) { Say "waiting for the Ubuntu setup; if a second window opened, finish it there"; $told = $true }
-        Start-Sleep -Seconds 5
+    $registered = $false
+    if (Test-WslReal) {
+        $registered = (@(Get-Distros) -contains $Distro)
+        # Windows 10 (inbox WSL) returns at once and runs the Ubuntu setup in a SECOND window.
+        if ((-not $registered) -and ($instRc -eq 0) -and ($build -lt 22000)) {
+            Say "waiting for the Ubuntu setup; if a second window opened, finish it there"
+            $deadline = (Get-Date).AddMinutes(4)
+            while ((-not $registered) -and ((Get-Date) -lt $deadline)) {
+                Start-Sleep -Seconds 5
+                $registered = (@(Get-Distros) -contains $Distro)
+            }
+        }
     }
-    if ((Get-Distros) -notcontains $Distro) {
+    if (-not $registered) {
         Step "RESTART REQUIRED"
         Say "$Distro is not registered yet (wsl --install exit $instRc). That is normal the first time"
         Say "WSL is installed: Windows has to restart before Ubuntu can be set up."
@@ -316,6 +334,14 @@ Remove-Item -LiteralPath $RestartMarker -Force -ErrorAction SilentlyContinue
 # A distro whose first-run setup was skipped or closed runs as root: the build would land in /root
 # and the GUI would run as root. Ask for the setup instead.
 $wslUid = (@(WslOut @("-d", $Distro, "--", "id", "-u")) + @(""))[0]
+if (($wslUid -eq "0") -and ($build -lt 22000)) {
+    # Windows 10: the distro registers before the user name is typed in its setup window
+    $deadline = (Get-Date).AddMinutes(3)
+    while (($wslUid -eq "0") -and ((Get-Date) -lt $deadline)) {
+        Start-Sleep -Seconds 5
+        $wslUid = (@(WslOut @("-d", $Distro, "--", "id", "-u")) + @(""))[0]
+    }
+}
 if ($wslUid -eq "0") {
     Step "FINISH THE UBUNTU SETUP"
     Say "$Distro has no Linux user yet. Open Ubuntu from the Start menu, choose a user name and"
@@ -356,6 +382,10 @@ if (-not $Archive) {
 }
 if (-not (Test-Path -LiteralPath $Archive)) { Die "archive not found: $Archive" }
 $Archive = (Resolve-Path -LiteralPath $Archive).Path
+if ($Archive.StartsWith("\\") -or ((Get-PSDrive -Name $Archive.Substring(0, 1) -ErrorAction SilentlyContinue).DisplayRoot)) {
+    Die ("the bundle is on a network location ($Archive). Copy the whole SpecCosmo folder to a " +
+         "local disk, for example C:\SpecCosmo\, and run the installer from there.")
+}
 if (-not (Test-SafePath $Archive)) {
     Die ("the archive path contains a quote, dollar sign, backtick, semicolon, ampersand, pipe or " +
          "angle bracket: $Archive. Move it to a plain path (for example C:\SpecCosmo\) and run again.")
