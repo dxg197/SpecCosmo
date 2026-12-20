@@ -325,6 +325,12 @@ if ($haveDistros -notcontains $Distro) {
         Say "WSL is installed: Windows has to restart before Ubuntu can be set up."
         Say "If the output above says 0x80370102 or mentions virtualization, enable Intel VT-x /"
         Say "AMD-V (SVM) in the BIOS/UEFI first."
+        if ($instRc -ne 0) {
+            Say ""
+            Say "wsl --install reported an error (exit $instRc). If the text above says the download"
+            Say "failed or the Microsoft Store is blocked, fix the internet connection or ask IT first;"
+            Say "a restart alone will not help then."
+        }
         Stop-ForRestart "distro"
     }
 }
@@ -336,6 +342,7 @@ Remove-Item -LiteralPath $RestartMarker -Force -ErrorAction SilentlyContinue
 $wslUid = (@(WslOut @("-d", $Distro, "--", "id", "-u")) + @(""))[0]
 if (($wslUid -eq "0") -and ($build -lt 22000)) {
     # Windows 10: the distro registers before the user name is typed in its setup window
+    Say "waiting for the Ubuntu user to be created in the other window (up to 3 minutes)..."
     $deadline = (Get-Date).AddMinutes(3)
     while (($wslUid -eq "0") -and ((Get-Date) -lt $deadline)) {
         Start-Sleep -Seconds 5
@@ -381,7 +388,7 @@ if (-not $Archive) {
          "Keep the files of the SpecCosmo Windows bundle together, or pass -Archive PATH.")
 }
 if (-not (Test-Path -LiteralPath $Archive)) { Die "archive not found: $Archive" }
-$Archive = (Resolve-Path -LiteralPath $Archive).Path
+$Archive = (Resolve-Path -LiteralPath $Archive).ProviderPath
 if ($Archive.StartsWith("\\") -or ((Get-PSDrive -Name $Archive.Substring(0, 1) -ErrorAction SilentlyContinue).DisplayRoot)) {
     Die ("the bundle is on a network location ($Archive). Copy the whole SpecCosmo folder to a " +
          "local disk, for example C:\SpecCosmo\, and run the installer from there.")
