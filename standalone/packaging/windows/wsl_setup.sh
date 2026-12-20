@@ -58,10 +58,12 @@ deps() {
 
 # Put the previous install back if an update fails, so a failed update never leaves nothing.
 restore_old() {
+  restored=""
   for d in src build; do
-    if [ -d "$PREFIX/$d.old" ]; then rm -rf "${PREFIX:?}/$d"; mv "$PREFIX/$d.old" "$PREFIX/$d"; fi
+    if [ -d "$PREFIX/$d.old" ]; then rm -rf "${PREFIX:?}/$d"; mv "$PREFIX/$d.old" "$PREFIX/$d"; restored=1; fi
   done
-  [ -d "$PREFIX/build" ] && echo "the previous SpecCosmo install has been put back"
+  [ -n "$restored" ] && echo "the previous SpecCosmo install has been put back"
+  return 0
 }
 build_fail() { restore_old; die "$*"; }
 
@@ -82,9 +84,12 @@ build() {
   # Replace the source tree, never extract over it: files the previous release had and this one
   # dropped would survive and be compiled in. The build directory goes too (CMake caches paths).
   # The previous install is kept as *.old until the new one has built, then removed.
-  rm -rf "${PREFIX:?}/src.old" "${PREFIX:?}/build.old"
+  # *.old left by an interrupted update is the last good install: put it back, never delete it
+  [ -d "$PREFIX/build.old" ] && restore_old
+  rm -rf "${PREFIX:?}/src.old"
   if [ -d "$PREFIX/src" ]; then echo "moving the previous source tree aside"; mv "$PREFIX/src" "$PREFIX/src.old"; fi
   if [ -d "$PREFIX/build" ]; then echo "moving the previous build aside"; mv "$PREFIX/build" "$PREFIX/build.old"; fi
+  trap 'echo; restore_old; exit 130' INT TERM HUP
   mkdir -p "$PREFIX/src"
   echo "unpacking into $PREFIX/src"
   tar xzf "$arc" -C "$PREFIX/src" || build_fail "could not unpack $arc"
@@ -100,6 +105,7 @@ build() {
     || build_fail "the build failed; the compiler output is above"
   [ -x "$PREFIX/build/speccosmo" ] || build_fail "the build finished without $PREFIX/build/speccosmo"
   [ -f "$PREFIX/build/generated/params_schema.json" ] || build_fail "the build made no params_schema.json (the GUI needs it)"
+  trap - INT TERM HUP
   rm -rf "${PREFIX:?}/src.old" "${PREFIX:?}/build.old"
 
   mkdir -p "$BIN" "$HOME/speccosmo-runs"
@@ -125,10 +131,11 @@ EOF
   chmod +x "$BIN/speccosmo" "$BIN/speccosmo-gui"
 
   # PATH for new terminals: bash, and zsh when it is the login shell or already configured
-  rcs="$HOME/.bashrc"
-  case "${SHELL:-}" in */zsh) rcs="$rcs $HOME/.zshrc" ;; esac
-  [ -f "$HOME/.zshrc" ] && case " $rcs " in *" $HOME/.zshrc "*) ;; *) rcs="$rcs $HOME/.zshrc" ;; esac
-  for rc in $rcs; do
+  zrc=""
+  case "${SHELL:-}" in */zsh) zrc="$HOME/.zshrc" ;; esac
+  [ -f "$HOME/.zshrc" ] && zrc="$HOME/.zshrc"
+  for rc in "$HOME/.bashrc" "$zrc"; do
+    [ -n "$rc" ] || continue
     line='export PATH="$HOME/.local/bin:$PATH"'
     grep -qxF "$line" "$rc" 2>/dev/null || printf '%s\n' "$line" >> "$rc"
     if [ -n "$mpibin" ]; then  # Fedora/RHEL: mpirun for the command line

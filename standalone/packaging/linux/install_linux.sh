@@ -24,12 +24,12 @@ done
 # everything also goes to the log; the sudo password prompt is written to the terminal, not to
 # stdout, so it stays visible
 exec > >(tee "$log") 2>&1
-tee_pid=$!
+tee_pid=${!:-}
 finish() {
   rc=$1
   # let tee write the last lines before the shell prompt comes back
   exec >&- 2>&-
-  wait "$tee_pid" 2>/dev/null
+  [ -n "$tee_pid" ] && wait "$tee_pid" 2>/dev/null
   exit "$rc"
 }
 die() { echo "ERROR: $*"; echo "The log is in $log"; finish 1; }
@@ -61,7 +61,8 @@ echo "== test"
 if ! bash "$here/setup.sh" check; then
   # a cluster login node may forbid mpirun; the build itself is fine there
   [ "$deps" = 1 ] && die "the test run failed"
-  echo "WARNING: the test run failed. On a cluster login node mpirun may not be allowed: run a job instead."
+  echo "WARNING: the check failed (the reason is above). If it was the MPI test run: on a cluster"
+  echo "login node mpirun may not be allowed, so test with a batch job instead."
 fi
 
 # menu entry (freedesktop; harmless where there is no desktop). A menu launch has no terminal, so
