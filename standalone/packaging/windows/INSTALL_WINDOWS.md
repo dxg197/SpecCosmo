@@ -10,9 +10,17 @@ window through WSLg.
 1. Unzip `SpecCosmo-<version>-Windows.zip` and keep its files together.
 2. Double-click **`Install-SpecCosmo.cmd`** and accept the administrator prompt.
 
-On a PC without WSL the installer enables it and asks you to restart. After the restart, Ubuntu
-asks for a Linux user name and password the first time it starts. Double-click the installer again
-after each of these steps; it continues where it stopped.
+On a PC without WSL the installer turns it on and asks you to restart, which can happen twice.
+After each restart it starts again by itself when you sign in; click Yes when Windows asks for
+administrator rights. While Ubuntu installs, it asks for a new Linux user name and password,
+which are only for Linux. If it then shows a Linux prompt ending in a dollar sign, type `exit`
+and press Enter.
+
+When the installer stops, the line just above "Press any key to continue" says why:
+- installed;
+- restart Windows;
+- finish the Ubuntu setup;
+- or an error, with the log to send back.
 
 The installer then:
 - checks the archive against `SHA256SUMS.txt`;

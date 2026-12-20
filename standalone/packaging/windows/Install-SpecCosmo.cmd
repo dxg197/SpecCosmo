@@ -1,5 +1,5 @@
 @echo off
-setlocal enabledelayedexpansion
+setlocal
 title SpecCosmo -- installer
 
 REM =====================================================================================
@@ -16,13 +16,28 @@ REM ============================================================================
 cd /d "%~dp0"
 
 REM ---- elevate if we are not already administrator -----------------------------------
-REM  `net session` fails for a non-elevated user and is the standard probe. WSL2
-REM  installation needs administrator; everything after it does not, but re-prompting
-REM  halfway through an install is worse than asking once at the start.
-net session >nul 2>&1
-if %errorlevel% neq 0 (
+REM  fltmc needs administrator and, unlike net session, does not depend on the Server
+REM  service, which hardened PCs disable. WSL2 installation needs administrator; asking once
+REM  at the start beats re-prompting halfway. The elevated copy gets --elevated, so it can
+REM  never ask again in a loop. Its own path goes through an environment variable, not
+REM  through the command text, so an apostrophe or ampersand in a folder name is harmless.
+set "SC_SELF=%~f0"
+fltmc >nul 2>&1
+if errorlevel 1 (
+  if /i "%~1"=="--elevated" (
+    echo   Could not get administrator rights. Nothing was installed.
+    pause
+    exit /b 1
+  )
   echo Requesting administrator rights...
-  powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath '%~f0' -Verb RunAs -WorkingDirectory '%~dp0'"
+  powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath $env:SC_SELF -Verb RunAs -ArgumentList '--elevated'"
+  if errorlevel 1 (
+    echo.
+    echo   Administrator rights were not granted, so nothing was installed.
+    echo   Double-click Install-SpecCosmo.cmd again and choose Yes when Windows asks.
+    echo.
+    pause
+  )
   exit /b
 )
 
@@ -30,23 +45,36 @@ if not exist "%~dp0install_windows.ps1" (
   echo.
   echo   x install_windows.ps1 is not in this folder.
   echo     Keep this file next to install_windows.ps1, wsl_setup.sh and the
-  echo     speccosmo-...-src.tar.gz archive - unzip the whole bundle first.
+  echo     speccosmo-...-src.tar.gz archive.
+  echo     If you opened it inside the zip, right-click the zip, choose Extract All,
+  echo     and double-click Install-SpecCosmo.cmd in the extracted folder.
   echo.
   pause
   exit /b 1
 )
 
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0install_windows.ps1" %*
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0install_windows.ps1"
 set RC=%errorlevel%
 
 echo.
-if %RC% neq 0 (
-  echo   The installer stopped. A full transcript is at:
-  echo     %USERPROFILE%\speccosmo-install-log.txt
-  echo   Send that one file back -- it already contains the machine state.
-) else (
-  echo   Finished. If Windows asked to restart, restart and double-click this file again.
+if %RC% equ 0 (
+  echo   SpecCosmo is installed. Start it from the SpecCosmo shortcut.
+  goto :done
 )
+if %RC% equ 3 (
+  echo   RESTART WINDOWS NOW. After you sign in again, the installer starts
+  echo   by itself and carries on. Nothing has gone wrong.
+  goto :done
+)
+if %RC% equ 4 (
+  echo   Finish the Ubuntu setup as described above, then double-click
+  echo   Install-SpecCosmo.cmd again.
+  goto :done
+)
+echo   The installer stopped with an error. A full transcript is at:
+echo     %USERPROFILE%\speccosmo-install-log.txt
+echo   Send that one file back. It already contains the machine state.
+:done
 echo.
 pause
 exit /b %RC%

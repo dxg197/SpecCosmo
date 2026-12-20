@@ -58,6 +58,11 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+# Exit codes, read by Install-SpecCosmo.cmd: 0 installed, 1 failed (see the log),
+# 3 Windows must restart (the installer is queued to run again after sign-in),
+# 4 Ubuntu's first-run setup must be finished, then run the installer again.
+$ExitRestart = 3
+$ExitFinishUbuntu = 4
 $env:WSL_UTF8 = 1 # make wsl.exe emit UTF-8 rather than UTF-16 with embedded NULs
 $Here = Split-Path -Parent $PSCommandPath
 
@@ -83,12 +88,65 @@ function Test-SafePath([string]$p) {
     foreach ($c in $bad) { if ($p.Contains($c)) { return $false } }
     return $true
 }
+# After a restart the installer has to be started again; queue it once (HKCU RunOnce runs at the
+# next sign-in and deletes its own entry). The launcher re-elevates itself, so this needs no admin.
+function Queue-RunAfterRestart {
+    $cmdPath = Join-Path $Here "Install-SpecCosmo.cmd"
+    if (-not (Test-Path -LiteralPath $cmdPath)) { return }
+    try {
+        $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce"
+        if (-not (Test-Path $key)) { New-Item -Path $key -Force | Out-Null }
+        $val = 'cmd.exe /c ""' + $cmdPath + '""'
+        New-ItemProperty -Path $key -Name "SpecCosmoInstall" -Value $val -PropertyType String -Force | Out-Null
+        Say "The installer will start again by itself after you restart and sign in."
+    } catch {
+        Warn "could not queue the installer for after the restart ($($_.Exception.Message)); start it again by hand."
+    }
+}
+# A restart that did not help (virtualization off in the BIOS/UEFI) must not loop: the marker
+# records why it was asked for, and a second stop for the SAME reason reports the likely cause
+# instead (a new machine can need two different restarts: optional components, then WSL itself).
+$RestartMarker = Join-Path $env:LOCALAPPDATA "SpecCosmo\restart-pending.txt"
+function Stop-ForRestart([string]$why) {
+    $last = ""
+    if (Test-Path -LiteralPath $RestartMarker) { $last = (Get-Content -LiteralPath $RestartMarker -Raw).Trim() }
+    if ($last -eq $why) {
+        Remove-Item -LiteralPath $RestartMarker -Force -ErrorAction SilentlyContinue
+        Die ("WSL2 is still not ready after a restart (step: $why). If the output above shows " +
+             "0x80370102 or mentions virtualization, enable Intel VT-x / AMD-V (SVM) in the " +
+             "BIOS/UEFI. Otherwise check the internet connection and that the Microsoft Store is " +
+             "not blocked, then run this installer again.")
+    }
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $RestartMarker) | Out-Null
+    Set-Content -LiteralPath $RestartMarker -Value $why -Encoding ASCII
+    Queue-RunAfterRestart
+    try { Stop-Transcript | Out-Null } catch { }
+    exit $ExitRestart
+}
+
 function BashSingleQuote([string]$v) { return "'" + $v.Replace("'", "'\''") + "'" }
 
+# Every CAPTURED wsl.exe call goes through WslOut. Under ErrorActionPreference Stop, PowerShell 5.1
+# turns a native command's stderr into a TERMINATING error even with 2>$null, so one notice from
+# wsl.exe (a proxy warning, a PATH translation warning) would kill the installer. WslOut runs with
+# Continue, drops stderr, strips the NULs of UTF-16 output and returns the non-empty lines.
+function WslOut([string[]]$wslArgs) {
+    $prev = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+    try { $lines = @(& wsl.exe @wslArgs 2>$null) } catch { $lines = @() }
+    $ErrorActionPreference = $prev
+    return @($lines | ForEach-Object { ([string]$_ -replace "\0", "").Trim() } | Where-Object { $_ -ne "" })
+}
+
+# A Windows path never travels as a wsl.exe ARGUMENT: PowerShell double-quotes an argument that
+# contains a space and wsl.exe hands the raw command line to the shell, so a bundle under
+# "OneDrive - Org" or "SpecCosmo-1.2.0-Windows (1)" arrived mangled. WSLENV with the /p flag
+# translates the path itself on the way into Linux.
 function ToWslPath([string]$winPath) {
-    $p = @(& wsl.exe -d $Distro -- wslpath -a ("'" + $winPath.Replace("\", "/") + "'") 2>&1)
-    # the LAST non-empty line: wsl.exe sometimes prints a notice before the answer
-    $p = @($p | ForEach-Object { ($_ -replace "\0", "").Trim() } | Where-Object { $_ -ne "" })
+    $prevP = $env:SC_WINPATH; $prevW = $env:WSLENV
+    $env:SC_WINPATH = $winPath
+    if ($env:WSLENV) { $env:WSLENV = "SC_WINPATH/p:" + $env:WSLENV } else { $env:WSLENV = "SC_WINPATH/p" }
+    try { $p = WslOut @("-d", $Distro, "--", "printenv", "SC_WINPATH") }
+    finally { $env:SC_WINPATH = $prevP; $env:WSLENV = $prevW }
     if ($p.Count -eq 0) { return "" }
     return [string]$p[-1]
 }
@@ -163,6 +221,20 @@ if ($Diagnose) {
     exit 0
 }
 
+# ---- the account -----------------------------------------------------------------------------------
+# WSL distros, the shortcuts, the log and the RunOnce entry all belong to the account this elevated
+# process runs as. If UAC was answered with a DIFFERENT administrator's password, that is not the
+# person at the desk, and the install would land in the wrong account.
+try {
+    $console = (Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).UserName
+    $me = $env:USERDOMAIN + "\" + $env:USERNAME
+    if ($console -and ($console -ne $me)) {
+        Die ("this installer is running as $me but $console is signed in. WSL and SpecCosmo are " +
+             "per-user, so they would be installed for $me. Sign in as an administrator account " +
+             "and run it there, or ask IT to make $console a local administrator for the install.")
+    }
+} catch { }
+
 # ---- Windows and WSL2 ----------------------------------------------------------------------------
 Step "Checking Windows and WSL"
 $build = [System.Environment]::OSVersion.Version.Build
@@ -195,32 +267,62 @@ function Ensure-WslFeatures {
     if ($needReboot) {
         Step "RESTART REQUIRED"
         Say "Windows has to restart before WSL2 can work."
-        Say "Restart, then DOUBLE-CLICK Install-SpecCosmo.cmd again -- it picks up where it left off."
+        Say "Restart Windows; the installer picks up where it left off."
         Say ""
         Say "If it still fails after the restart, virtualization is off in the BIOS/UEFI:"
         Say "enable Intel VT-x / AMD-V (SVM, Virtualization Technology) there."
-        try { Stop-Transcript | Out-Null } catch { }
-        exit 0
+        Stop-ForRestart "features"
     }
 }
 Ensure-WslFeatures
 
-if ($null -eq (Get-Command wsl.exe -ErrorAction SilentlyContinue)) {
-    if ($SkipWslInstall) { Die "wsl.exe not found and -SkipWslInstall was given." }
-    Step "Installing WSL2 + $Distro (this reboots Windows)"
-    Warn "Windows will restart. Double-click Install-SpecCosmo.cmd again afterwards."
-    wsl.exe --install -d $Distro
-    exit 0
-}
-
-$installed = (wsl.exe --list --quiet) -replace "\0", "" -split "\r?\n" | Where-Object { $_ -ne "" }
-if ($installed -notcontains $Distro) {
+function Get-Distros { return @(WslOut @("--list", "--quiet")) }
+# On Windows 11 24H2 and later, wsl.exe in System32 is a stub until the WSL package is installed: run
+# without --install it asks "press any key to install" and waits 60 s, invisibly if captured. So the
+# distros are listed only when real WSL is there (the Store package, or the Windows 10 inbox WSL).
+$wslReal = (Test-Path (Join-Path $env:ProgramFiles "WSL\wsl.exe")) -or ($build -lt 26100)
+$haveDistros = @()
+if ($wslReal) { $haveDistros = Get-Distros }
+if ($haveDistros -notcontains $Distro) {
     Step "Installing the $Distro distribution"
-    wsl.exe --install -d $Distro
-    Warn "Finish the $Distro first-run setup (a username and password), then double-click Install-SpecCosmo.cmd again."
-    exit 0
+    Say "Ubuntu downloads (about 500 MB) and then asks for a NEW Linux user name and password."
+    Say "They are only for Linux; they do not have to match Windows. If you then see a Linux"
+    Say "prompt ending in a dollar sign, type  exit  and press Enter to carry on."
+    # NOT piped or captured: Ubuntu's first-run setup prompts for a user name on this console, and a
+    # prompt without a newline would stay invisible behind a pipe (the Aufbau sudo hang).
+    $prev = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+    & wsl.exe --install -d $Distro
+    $instRc = $LASTEXITCODE
+    $ErrorActionPreference = $prev
+    # Windows 10 (inbox WSL) returns at once and runs the Ubuntu setup in a SECOND window: wait for it.
+    $deadline = (Get-Date).AddMinutes(4)
+    $told = $false
+    while (((Get-Distros) -notcontains $Distro) -and ((Get-Date) -lt $deadline) -and ($instRc -eq 0)) {
+        if (-not $told) { Say "waiting for the Ubuntu setup; if a second window opened, finish it there"; $told = $true }
+        Start-Sleep -Seconds 5
+    }
+    if ((Get-Distros) -notcontains $Distro) {
+        Step "RESTART REQUIRED"
+        Say "$Distro is not registered yet (wsl --install exit $instRc). That is normal the first time"
+        Say "WSL is installed: Windows has to restart before Ubuntu can be set up."
+        Say "If the output above says 0x80370102 or mentions virtualization, enable Intel VT-x /"
+        Say "AMD-V (SVM) in the BIOS/UEFI first."
+        Stop-ForRestart "distro"
+    }
 }
 Say "$Distro is present"
+Remove-Item -LiteralPath $RestartMarker -Force -ErrorAction SilentlyContinue
+
+# A distro whose first-run setup was skipped or closed runs as root: the build would land in /root
+# and the GUI would run as root. Ask for the setup instead.
+$wslUid = (@(WslOut @("-d", $Distro, "--", "id", "-u")) + @(""))[0]
+if ($wslUid -eq "0") {
+    Step "FINISH THE UBUNTU SETUP"
+    Say "$Distro has no Linux user yet. Open Ubuntu from the Start menu, choose a user name and"
+    Say "password when it asks, type  exit , then double-click Install-SpecCosmo.cmd again."
+    try { Stop-Transcript | Out-Null } catch { }
+    exit $ExitFinishUbuntu
+}
 
 $prevEAP = $ErrorActionPreference; $ErrorActionPreference = "Continue"
 $sv = & wsl.exe --set-version $Distro 2 2>&1
@@ -230,7 +332,7 @@ if ("$sv" -match "optional component|WSL1|not enabled|0x8007019e") {
     Die ("WSL is still missing an optional component. Restart Windows and run this installer " +
          "again. If it persists, enable Intel VT-x / AMD-V in the BIOS/UEFI.")
 }
-$arch = (& wsl.exe -d $Distro -- uname -m 2>$null | Out-String).Trim()
+$arch = (@(WslOut @("-d", $Distro, "--", "uname", "-m")) + @("unknown"))[0]
 Say "WSL runs $arch Linux (SpecCosmo is built from source, so x86_64 and arm64 both work)"
 
 # ---- the source archive ------------------------------------------------------------------------
@@ -295,7 +397,7 @@ Step "Installing the Ubuntu packages (compilers, Open MPI, FFTW, HDF5, Tk)"
 Install-SetupScript
 # as ROOT, so sudo never asks for a password the user might not see. Root's $HOME is /root, so the
 # user's copy of the script is named by its absolute path.
-$userHome = ((& wsl.exe -d $Distro -- printenv HOME 2>$null | Out-String).Trim() -split "\r?\n")[-1].Trim()
+$userHome = (@("") + @(WslOut @("-d", $Distro, "--", "printenv", "HOME")))[-1]
 if (-not $userHome) { Die "could not read the WSL user's home directory" }
 $rc = RunInWsl ("bash " + (BashSingleQuote ($userHome + "/speccosmo/wsl_setup.sh")) + " deps") "deps" -AsRoot
 if ($rc -ne 0) { Die "the package installation failed (exit $rc); the apt output is above" }

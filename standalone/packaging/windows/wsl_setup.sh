@@ -66,7 +66,13 @@ build() {
   tar xzf "$arc" -C "$PREFIX/src" || die "could not unpack $arc"
   [ -x "$PREFIX/src/standalone/build.sh" ] || die "the archive has no standalone/build.sh -- is it a SpecCosmo source archive?"
   echo "building (5-15 minutes; the FFT and tensor-derivative files are the slow ones)"
-  JOBS="$(nproc 2>/dev/null || echo 2)" "$PREFIX/src/standalone/build.sh" --builddir "$PREFIX/build" \
+  # one compile job per ~1.5 GB: the Fortran and FFT files are large, and WSL2 gets half the
+  # PC's memory by default, so nproc jobs can run a small machine out of memory
+  ncpu="$(nproc 2>/dev/null || echo 2)"
+  memkb="$(awk '/^MemTotal:/ {print $2}' /proc/meminfo 2>/dev/null || echo 4000000)"
+  jobs=$(( memkb / 1500000 )); [ "$jobs" -lt 1 ] && jobs=1; [ "$jobs" -gt "$ncpu" ] && jobs=$ncpu
+  echo "compiling with $jobs parallel jobs ($ncpu CPUs, $(( memkb / 1024 )) MB memory)"
+  JOBS="$jobs" "$PREFIX/src/standalone/build.sh" --builddir "$PREFIX/build" \
     || die "the build failed; the compiler output is above"
   [ -x "$PREFIX/build/speccosmo" ] || die "the build finished without $PREFIX/build/speccosmo"
 
