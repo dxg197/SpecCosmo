@@ -4,7 +4,7 @@
 #   ./install_linux.sh            check the archive, install packages (asks for sudo), build, test,
 #                                 add the speccosmo / speccosmo-gui commands and a menu entry
 #   ./install_linux.sh --no-deps  skip the package step (no sudo; compilers, MPI, FFTW, HDF5 and
-#                                 python3-tk already installed or loaded as modules)
+#                                 python3 with Tk already installed or loaded as modules)
 #
 # The build is done by setup.sh (the same script the Windows installer runs inside WSL).
 # Output: ~/speccosmo (source + build), ~/.local/bin/speccosmo{,-gui}, ~/speccosmo-runs.
@@ -13,11 +13,27 @@ set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 log="$HOME/speccosmo-install-log.txt"
 deps=1
-[ "${1:-}" = "--no-deps" ] && deps=0
+for a in "$@"; do
+  case "$a" in
+    --no-deps) deps=0 ;;
+    -h|--help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "unknown option: $a (see --help)" >&2; exit 2 ;;
+  esac
+done
 
-die() { echo "ERROR: $*" >&2; echo "The log is in $log" >&2; exit 1; }
-
+# everything also goes to the log; the sudo password prompt is written to the terminal, not to
+# stdout, so it stays visible
 exec > >(tee "$log") 2>&1
+tee_pid=$!
+finish() {
+  rc=$1
+  # let tee write the last lines before the shell prompt comes back
+  exec >&- 2>&-
+  wait "$tee_pid" 2>/dev/null
+  exit "$rc"
+}
+die() { echo "ERROR: $*"; echo "The log is in $log"; finish 1; }
+
 echo "SpecCosmo Linux installer, $(date)"
 [ "$(uname -s)" = "Linux" ] || die "this installer is for Linux (macOS: the .dmg; Windows: the Windows bundle)"
 [ "$(id -u)" != "0" ] || die "run it as your normal user, not as root (it asks for sudo when it needs it)"
@@ -34,22 +50,37 @@ fi
 
 if [ "$deps" = 1 ]; then
   echo "== packages"
-  sudo bash "$here/setup.sh" deps || die "the package step failed; to install them yourself, rerun with --no-deps"
+  if ! command -v sudo >/dev/null 2>&1; then
+    die "sudo is not installed. As root, run:  su -c 'bash $here/setup.sh deps'  then run ./install_linux.sh --no-deps"
+  fi
+  sudo bash "$here/setup.sh" deps || die "the package step failed; to install the packages yourself, rerun with --no-deps"
 fi
 echo "== build"
 bash "$here/setup.sh" build "$here/$arc" || die "the build failed"
 echo "== test"
-bash "$here/setup.sh" check || die "the test run failed"
+if ! bash "$here/setup.sh" check; then
+  # a cluster login node may forbid mpirun; the build itself is fine there
+  [ "$deps" = 1 ] && die "the test run failed"
+  echo "WARNING: the test run failed. On a cluster login node mpirun may not be allowed: run a job instead."
+fi
 
-# menu entry (freedesktop; harmless where there is no desktop)
+# menu entry (freedesktop; harmless where there is no desktop). A menu launch has no terminal, so
+# a small wrapper sends the GUI's output to a log. Exec takes only double quotes (the path may
+# contain a space).
 apps="$HOME/.local/share/applications"
-mkdir -p "$apps"
+menu="$HOME/.local/bin/speccosmo-gui-menu"
+mkdir -p "$apps" "$HOME/.local/bin"
+cat > "$menu" <<'EOF'
+#!/bin/sh
+exec "$HOME/.local/bin/speccosmo-gui" "$@" >> "$HOME/.speccosmo-gui.log" 2>&1
+EOF
+chmod +x "$menu"
 cat > "$apps/speccosmo.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=SpecCosmo
 Comment=Spectral GRMHD cosmology simulations
-Exec=$HOME/.local/bin/speccosmo-gui
+Exec="$menu"
 Terminal=false
 Categories=Science;Physics;Education;
 EOF
@@ -58,5 +89,10 @@ command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$
 echo
 echo "SpecCosmo is installed."
 echo "  GUI:          SpecCosmo in the applications menu, or speccosmo-gui"
-echo "  command line: mpirun -np 4 speccosmo run.par   (open a new terminal first so PATH includes ~/.local/bin)"
-echo "  runs:         ~/speccosmo-runs"
+echo "  command line: open a new terminal, then"
+echo "                  cd ~/speccosmo-runs"
+echo "                  cp ~/speccosmo/src/standalone/examples/par/Biermann_VIZ_32_GRc.par run.par"
+echo "                  mpirun -np 4 speccosmo run.par"
+[ "$deps" = 0 ] && echo "  (load the same modules as for this install before running)"
+echo "  log:          $log"
+finish 0
