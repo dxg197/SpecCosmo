@@ -32,6 +32,9 @@ done
 for f in Install-SpecCosmo.cmd install_windows.ps1; do
   perl -pi -e 's/\r?\n/\r\n/' "$dir/$f"
 done
+# cmd.exe quits silently on a batch parse error (an unescaped ')' in echo text inside a block
+# killed the elevated installer window in 1.2.0), and nothing here can run cmd.exe: lint it
+python3 "$here/cmd_check.py" "$dir/Install-SpecCosmo.cmd" || { echo "cmd_check failed" >&2; exit 1; }
 ( cd "$dir" && shasum -a 256 "speccosmo-$ver-src.tar.gz" wsl_setup.sh > SHA256SUMS.txt )
 ( cd "$out" && rm -f "$name.zip" && zip -qr "$name.zip" "$name" )
 echo "bundle: $out/$name.zip"

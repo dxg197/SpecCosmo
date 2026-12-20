@@ -30,7 +30,7 @@ if not exist "%~dp0install_windows.ps1" (
   echo.
   echo   x install_windows.ps1 is not in this folder.
   echo     Keep this file next to install_windows.ps1, wsl_setup.sh and the
-  echo     speccosmo-...-src.tar.gz archive (the whole bundle).
+  echo     speccosmo-...-src.tar.gz archive - unzip the whole bundle first.
   echo.
   pause
   exit /b 1
