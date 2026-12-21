@@ -31,15 +31,17 @@ import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STANDALONE = os.path.dirname(HERE)
-ROOTS = ["python", "tk", "openmpi", "fftw", "hdf5", "libgfortran5", "libgfortran", "libcxx", "llvm-openmp"]
-SKIP_PKGS = {"pip", "setuptools", "wheel", "packaging", "ca-certificates", "tzdata"}
+# matplotlib-base: the Results tab plots (it pulls in numpy, pillow, freetype, ...)
+ROOTS = ["python", "tk", "openmpi", "fftw", "hdf5", "libgfortran5", "libgfortran", "libcxx", "llvm-openmp",
+         "matplotlib-base"]
+SKIP_PKGS = {"pip", "setuptools", "wheel", "ca-certificates", "tzdata"}  # matplotlib needs "packaging"
 KEEP_BIN = {"python3", "python3.12", "mpirun", "mpiexec", "prterun", "prte", "prted", "pterm", "prun",
             "ompi_info", "prte_info"}
 SKIP_RE = re.compile(r"^(include/|share/(man|doc|info|gtk-doc|bash-completion)/|lib/pkgconfig/|lib/cmake/|"
                      r"lib/.*\.a$|lib/.*\.la$|conda-meta/|etc/conda/|"
                      r"lib/python3\.\d+/(test|idlelib|ensurepip|lib2to3|turtledemo|tkinter/test|"
                      r"unittest/test|distutils/tests|config-3\.\d+-darwin)(/|$)|"
-                     r"lib/python3\.\d+/site-packages/|share/openmpi/.*wrapper-data.*|"
+                     r"lib/python3\.\d+/site-packages/[^/]+/(tests?|testing)/|share/openmpi/.*wrapper-data.*|"
                      r"lib/tk8\.6/demos/|lib/tcl8\.6/tzdata/)")
 ARCHS = ("arm64", "x86_64")
 
@@ -228,8 +230,9 @@ LAUNCHER = r'''#!/bin/bash
 # SpecCosmo launcher: pick the runtime for this Mac, make Open MPI relocatable, start the GUI.
 here="$(cd "$(dirname "$0")/.." && pwd)"
 arch="$(uname -m)"
-if [ "$arch" != arm64 ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null)" = 1 ]; then arch=arm64; fi
+if [ "$arch" != arm64 ] && [ "$(/usr/sbin/sysctl -n sysctl.proc_translated 2>/dev/null)" = 1 ]; then arch=arm64; fi
 [ "$arch" = arm64 ] || arch=x86_64
+case "$SPECCOSMO_ARCH" in arm64|x86_64) arch="$SPECCOSMO_ARCH" ;; esac  # tests: force one half
 R="$here/Resources/$arch"
 export SPECCOSMO_HOME="$here/Resources/share"
 export SPECCOSMO_EXE="$R/bin/speccosmo"
@@ -239,10 +242,30 @@ export OPAL_PREFIX="$R" PRTE_PREFIX="$R" PMIX_PREFIX="$R"
 export PYTHONHOME="$R" PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1
 export TCL_LIBRARY="$R/lib/tcl8.6" TK_LIBRARY="$R/lib/tk8.6"
 export PATH="$R/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+# Python runs with -s, not -I: isolated mode ignores PYTHONHOME, and Python would then look for its
+# standard library at the build machine's path. Clear the variables a user's shell could add instead.
+unset PYTHONPATH PYTHONSTARTUP PYTHONEXECUTABLE PYTHONSAFEPATH PYTHONINSPECT
+if [ "$1" = "--selftest" ]; then
+  # every module must load from inside the app (a signed app may not load outside code)
+  exec "$here/MacOS/python-$arch" -s -c "
+import sys, os
+sys.path.insert(0, os.environ['SPECCOSMO_HOME'] + '/gui')
+import subprocess, ssl, json, tkinter, matplotlib
+matplotlib.use('TkAgg')
+from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+import speccosmo_remote, speccosmo_analyze, speccosmo_gui
+app = os.path.realpath('$here/..')
+out = [f for f in (getattr(m, '__file__', None) for m in list(sys.modules.values())) if f and not os.path.realpath(f).startswith(app + os.sep)]
+assert sys.prefix == '$R', 'sys.prefix is %s' % sys.prefix
+assert not out, 'modules loaded from outside the app: %s' % out[:5]
+rid = speccosmo_remote.runtime_package()[0]  # the sources remote runs upload
+print('selftest OK', '$arch', sys.version.split()[0], 'matplotlib', matplotlib.__version__, len(sys.modules), 'modules', rid)
+"
+fi
 if [ "$1" = "--cli" ]; then shift; exec "$R/bin/speccosmo" "$@"; fi
 if [ "$1" = "--mpirun" ]; then shift; exec "$R/bin/mpirun" "$@"; fi
-if [ "$1" = "--remote" ]; then shift; exec "$here/MacOS/python-$arch" -I "$here/Resources/share/gui/speccosmo_remote.py" "$@"; fi
-exec "$here/MacOS/python-$arch" -I "$here/Resources/share/gui/speccosmo_gui.py" "$@"
+if [ "$1" = "--remote" ]; then shift; exec "$here/MacOS/python-$arch" -s "$here/Resources/share/gui/speccosmo_remote.py" "$@"; fi
+exec "$here/MacOS/python-$arch" -s "$here/Resources/share/gui/speccosmo_gui.py" "$@"
 '''
 
 
@@ -280,7 +303,7 @@ def build(args):
         report.setdefault("adhoc_signed", {})[arch] = adhoc_sign(tree) + adhoc_sign(macos)
         # byte-compile the stdlib now: a signed app must never write into itself
         pre = ["arch", "-" + arch] if arch == "x86_64" else []
-        subprocess.run(pre + [py, "-I", "-m", "compileall", "-q", "-j", "0",
+        subprocess.run(pre + [py, "-s", "-m", "compileall", "-q", "-j", "0",
                               os.path.join(tree, "lib", "python3.12")],
                        env={"PYTHONHOME": tree, "PATH": "/usr/bin:/bin"}, check=False, capture_output=True)
         report["archs"][arch] = {"packages": pkgs, "files": len(files)}
@@ -292,7 +315,21 @@ def build(args):
     os.makedirs(os.path.join(share, "share", "speccosmo"), exist_ok=True)
     shutil.copy2(schema, os.path.join(share, "share", "speccosmo", "params_schema.json"))
     shutil.copy2(os.path.join(STANDALONE, "README.md"), os.path.join(share, "README.md"))
-    subprocess.run(["python3", "-m", "compileall", "-q", os.path.join(share, "gui")], check=False)
+    # the sources, for remote runs: speccosmo_remote.source_root() looks for share/thorns/<thorn> and
+    # uploads them with runtime/, tools/ and CMakeLists.txt to be compiled on the remote computer
+    repo = os.path.dirname(STANDALONE)
+    for t in ("MHD_Analysis", "MHD_INIT", "MoL", "SpecGRMHD"):
+        shutil.copytree(os.path.join(repo, t), os.path.join(share, "thorns", t),
+                        ignore=shutil.ignore_patterns("par", "test", "doc", "__pycache__", "*.pyc", "*.o", "*.mod",
+                                                      ".*"))
+    for sub in ("runtime", "tools"):
+        shutil.copytree(os.path.join(STANDALONE, sub), os.path.join(share, sub),
+                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".*"))
+    shutil.copy2(os.path.join(STANDALONE, "CMakeLists.txt"), os.path.join(share, "CMakeLists.txt"))
+    # byte-compile the GUI with the bundled Python 3.12 (the .pyc the app will actually use)
+    tree = os.path.join(res, "arm64")
+    subprocess.run([os.path.join(macos, "python-arm64"), "-s", "-m", "compileall", "-q", os.path.join(share, "gui")],
+                   env={"PYTHONHOME": tree, "PATH": "/usr/bin:/bin"}, check=False, capture_output=True)
     launcher = os.path.join(macos, "SpecCosmo")
     with open(launcher, "w") as fh:
         fh.write(LAUNCHER)
@@ -330,7 +367,8 @@ def verify(app):
             ("speccosmo --version", pre + [R + "/bin/speccosmo", "--version"]),
             ("mpirun -np 2 speccosmo --version", pre + [R + "/bin/mpirun", "--oversubscribe", "-np", "2",
                                                         R + "/bin/speccosmo", "--version"]),
-            ("python + tkinter", pre + [py, "-I", "-c", "import tkinter, json, ssl; print(tkinter.TkVersion)"]),
+            ("launcher --selftest", pre + ["/usr/bin/env", "SPECCOSMO_ARCH=" + arch,
+                                           os.path.join(app, "Contents", "MacOS", "SpecCosmo"), "--selftest"]),
         ]
         for name, cmd in checks:
             p = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=120)
@@ -347,7 +385,7 @@ if __name__ == "__main__":
         ap.add_argument("--%s-env" % a, required=True, dest=a + "_env")
         ap.add_argument("--%s-build" % a, required=True, dest=a + "_build")
     ap.add_argument("--out", default=os.path.join(STANDALONE, "dist"))
-    ap.add_argument("--version", default="1.0.0")
+    ap.add_argument("--version", default="1.2.0")
     a = ap.parse_args()
     app = build(a)
     print("built", app, run(["du", "-sh", app]).split()[0])

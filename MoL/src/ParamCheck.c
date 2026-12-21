@@ -212,7 +212,9 @@ void MoL_ParamCheck(CCTK_ARGUMENTS)
                    "number of intermediate steps must be 4 and the number of scratch levels at least 1");
   }
 
-  if (adaptive_stepsize)
+  /* RK_stepsize (SpecCosmo's step control) needs the embedded error estimate too: without it
+     MoL_RK_Adapt reads a missing ERRORESTIMATE and crashes */
+  if (adaptive_stepsize || RK_stepsize)
   {
     if (CCTK_Equals(ODE_Method, "RK45")||CCTK_Equals(ODE_Method, "RK45CK")||CCTK_Equals(ODE_Method, "RK65")||CCTK_Equals(ODE_Method, "RK87"))
     {
@@ -220,7 +222,7 @@ void MoL_ParamCheck(CCTK_ARGUMENTS)
     }
     else
     {
-      CCTK_PARAMWARN("Adaptive time step sizes are only possible with the RK45, RK45CK, RK65, and RK87 solvers");
+      CCTK_PARAMWARN("Adaptive time step sizes (adaptive_stepsize or RK_stepsize) are only possible with the RK45, RK45CK, RK65, and RK87 solvers");
     }
   }
 }

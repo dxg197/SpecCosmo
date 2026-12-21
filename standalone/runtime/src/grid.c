@@ -13,6 +13,7 @@
 #include <fftw3-mpi.h>
 
 #include "cctki_runtime.h"
+#include "speccosmo_specderiv.h"
 #include "cctki_params.h"
 #include "Slab.h"
 #include "CoordBase.h"
@@ -348,6 +349,15 @@ void CCTKi_SyncGroups(const cGH *GH, int n, const int *gids) {
       for (int k = 0; k < g->nvars; k++) vars[nv++] = CCTKi_VarPtr(g->firstvar + k, 0);
   }
   size_t plane = (size_t)GH->cctk_lsh[0] * GH->cctk_lsh[1];
+#ifdef SPECCOSMO_CUDA
+  if (CCTKi_gpu_physics && G->nprocs == 1) { /* the same copies, on the GPU */
+    if (!scgpu_sync(vars, nv, GH->cctk_lsh[0], GH->cctk_lsh[1], GH->cctk_lsh[2], G->periodic[0], G->ng[0],
+                    G->periodic[1], G->ng[1], zplan.ldst, zplan.lsrc, zplan.nlocal))
+      CCTKi_Fatal("synchronization on the GPU failed");
+    free(vars);
+    return;
+  }
+#endif
   for (int v = 0; v < nv; v++) wrap_xy(GH, vars[v]);
   /* local z copies */
   for (int t = 0; t < zplan.nlocal; t++)

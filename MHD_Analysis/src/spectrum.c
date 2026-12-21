@@ -34,7 +34,7 @@ void Spectrum(CCTK_ARGUMENTS)
   CCTK_REAL hcrossx_spec_PSD, hcrossy_spec_PSD, hcrossz_spec_PSD;
   CCTK_REAL rho_spec_real, temp_spec_real, temp1, rhod1, strain1, gwspec1;
   CCTK_REAL rho_spec_imag, temp_spec_imag, hubble1, gg[4][4], vv[4], bb[4];
-  CCTK_REAL bb_mag_temp, vv_mag_avg, bb_mag_avg, scale_factor, utime, strain[4], scale;
+  CCTK_REAL bb_mag_temp, vv_mag_avg, bb_mag_avg, scale_factor, utime, utime_bg, strain[4], scale;
   CCTK_REAL vv_mag_max, bb_mag_max, delta_rho_max, delta_dark_max, delta_temp_max, rho_avg;
   
   
@@ -68,17 +68,18 @@ void Spectrum(CCTK_ARGUMENTS)
     hcrossy = (CCTK_REAL **)malloc(sizeof(CCTK_REAL *)*four);
     hcrossz = (CCTK_REAL **)malloc(sizeof(CCTK_REAL *)*four);
                   
+    /* zeroed: with calc_spec = "no" the spectra below are read without being computed */
     for(m=0; m < 4; m++) {
-       vsquare[m] = (CCTK_REAL *)malloc(sizeof(CCTK_REAL)*sizex*sizey*sizez);
-       density[m] = (CCTK_REAL *)malloc(sizeof(CCTK_REAL)*sizex*sizey*sizez);
-       temperature[m] = (CCTK_REAL *)malloc(sizeof(CCTK_REAL)*sizex*sizey*sizez);
-       gwspec[m] = (CCTK_REAL *)malloc(sizeof(CCTK_REAL)*sizex*sizey*sizez);
-       hplusx[m] = (CCTK_REAL *)malloc(sizeof(CCTK_REAL)*sizex*sizey*sizez);
-       hplusy[m] = (CCTK_REAL *)malloc(sizeof(CCTK_REAL)*sizex*sizey*sizez);
-       hplusz[m] = (CCTK_REAL *)malloc(sizeof(CCTK_REAL)*sizex*sizey*sizez);
-       hcrossx[m] = (CCTK_REAL *)malloc(sizeof(CCTK_REAL)*sizex*sizey*sizez);
-       hcrossy[m] = (CCTK_REAL *)malloc(sizeof(CCTK_REAL)*sizex*sizey*sizez);
-       hcrossz[m] = (CCTK_REAL *)malloc(sizeof(CCTK_REAL)*sizex*sizey*sizez);
+       vsquare[m] = (CCTK_REAL *)calloc((size_t)sizex*sizey*sizez, sizeof(CCTK_REAL));
+       density[m] = (CCTK_REAL *)calloc((size_t)sizex*sizey*sizez, sizeof(CCTK_REAL));
+       temperature[m] = (CCTK_REAL *)calloc((size_t)sizex*sizey*sizez, sizeof(CCTK_REAL));
+       gwspec[m] = (CCTK_REAL *)calloc((size_t)sizex*sizey*sizez, sizeof(CCTK_REAL));
+       hplusx[m] = (CCTK_REAL *)calloc((size_t)sizex*sizey*sizez, sizeof(CCTK_REAL));
+       hplusy[m] = (CCTK_REAL *)calloc((size_t)sizex*sizey*sizez, sizeof(CCTK_REAL));
+       hplusz[m] = (CCTK_REAL *)calloc((size_t)sizex*sizey*sizez, sizeof(CCTK_REAL));
+       hcrossx[m] = (CCTK_REAL *)calloc((size_t)sizex*sizey*sizez, sizeof(CCTK_REAL));
+       hcrossy[m] = (CCTK_REAL *)calloc((size_t)sizex*sizey*sizez, sizeof(CCTK_REAL));
+       hcrossz[m] = (CCTK_REAL *)calloc((size_t)sizex*sizey*sizez, sizeof(CCTK_REAL));
     }
     
 handle1 = CCTK_ReductionHandle("average");
@@ -269,6 +270,7 @@ for(k=kstart; k < kend; k++)
 ierr = CCTK_Reduce(cctkGH, -1, handle1, 1, CCTK_VARIABLE_REAL, &scale_factor, 1, CCTK_VarIndex("MHD_Analysis::scale_output"));
 ierr = CCTK_Reduce(cctkGH, -1, handle1, 1, CCTK_VARIABLE_REAL, &scale, 1, CCTK_VarIndex("MHD_Analysis::aa_out_avg"));
 ierr = CCTK_Reduce(cctkGH, -1, handle1, 1, CCTK_VARIABLE_REAL, &utime, 1, CCTK_VarIndex("MHD_Analysis::univ_age"));
+ierr = CCTK_Reduce(cctkGH, -1, handle1, 1, CCTK_VARIABLE_REAL, &utime_bg, 1, CCTK_VarIndex("MHD_Analysis::univ_age_bg"));
 ierr = CCTK_Reduce(cctkGH, -1, handle1, 1, CCTK_VARIABLE_REAL, &hubble1, 1, CCTK_VarIndex("MHD_Analysis::HH_out_avg"));
 ierr = CCTK_Reduce(cctkGH, -1, handle1, 1, CCTK_VARIABLE_REAL, &temp1, 1, CCTK_VarIndex("MHD_Analysis::temp_out_avg"));
 ierr = CCTK_Reduce(cctkGH, -1, handle1, 1, CCTK_VARIABLE_REAL, &rhod1, 1, CCTK_VarIndex("MHD_Analysis::rho_dark_avg"));
@@ -286,6 +288,7 @@ ierr = CCTK_Reduce(cctkGH, -1, handle2, 1, CCTK_VARIABLE_REAL, &delta_temp_max, 
 
 	printf("\n Scale Factor = %e \n",scale_factor);
 	printf(" Universe Age = %e \n",utime);
+	printf(" Background Age = %e (age check %+.2e) \n",utime_bg,utime_bg > 0.0 ? utime/utime_bg - 1.0 : 0.0);
 	printf(" Hubble Parmeter = %e \n",hubble1);
 	printf(" L2Norm B-field Mag= %e \n",bb_mag_max);
 	printf(" L2Norm Velocity Mag= %e \n",vv_mag_max);

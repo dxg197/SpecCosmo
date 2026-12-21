@@ -3,7 +3,7 @@ if(APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
   # some gfortran builds derive an invalid default target from very new Darwin kernels
   set(CMAKE_OSX_DEPLOYMENT_TARGET "14.0" CACHE STRING "macOS deployment target")
 endif()
-project(SpecCosmo VERSION 1.0.0 LANGUAGES C CXX Fortran)
+project(SpecCosmo VERSION 1.2.0 LANGUAGES C CXX Fortran)
 
 # ---------------------------------------------------------------------------
 # SpecCosmo standalone build.
@@ -35,9 +35,18 @@ find_package(HDF5 REQUIRED COMPONENTS C)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
 # FFTW3 with MPI support -----------------------------------------------------
-find_path(FFTW_INCLUDE_DIR fftw3-mpi.h HINTS ENV FFTW_DIR ENV FFTW_ROOT ENV FFTW_HOME PATH_SUFFIXES include)
+# Fedora/RHEL keep the MPI build of FFTW beside Open MPI (/usr/include/openmpi-<arch>,
+# /usr/lib64/openmpi/lib), so the MPI include and library directories are searched too.
+set(_mpi_libdirs "")
+foreach(_l ${MPI_C_LIBRARIES})
+  get_filename_component(_d "${_l}" DIRECTORY)
+  list(APPEND _mpi_libdirs "${_d}")
+endforeach()
+find_path(FFTW_INCLUDE_DIR fftw3-mpi.h HINTS ENV FFTW_DIR ENV FFTW_ROOT ENV FFTW_HOME PATH_SUFFIXES include
+          PATHS ${MPI_C_INCLUDE_DIRS})
 find_library(FFTW_LIB fftw3 HINTS ENV FFTW_DIR ENV FFTW_ROOT ENV FFTW_HOME PATH_SUFFIXES lib lib64)
-find_library(FFTW_MPI_LIB fftw3_mpi HINTS ENV FFTW_DIR ENV FFTW_ROOT ENV FFTW_HOME PATH_SUFFIXES lib lib64)
+find_library(FFTW_MPI_LIB fftw3_mpi HINTS ENV FFTW_DIR ENV FFTW_ROOT ENV FFTW_HOME PATH_SUFFIXES lib lib64
+             PATHS ${_mpi_libdirs})
 if(NOT FFTW_INCLUDE_DIR OR NOT FFTW_LIB OR NOT FFTW_MPI_LIB)
   message(FATAL_ERROR "FFTW3 with MPI support (fftw3-mpi.h, libfftw3, libfftw3_mpi) not found. "
                       "Set FFTW_DIR to its installation prefix (e.g. module load fftw; or brew install fftw open-mpi).")
@@ -85,7 +94,9 @@ endif()
 # Runtime library ----------------------------------------------------------------
 add_library(speccosmo_runtime STATIC
   runtime/src/flesh.c runtime/src/params.c runtime/src/schedule.c runtime/src/grid.c
-  runtime/src/util.c runtime/src/reduce.c runtime/src/io.c runtime/src/fortran.c
+  runtime/src/util.c runtime/src/reduce.c runtime/src/io.c runtime/src/fortran.c runtime/src/specderiv.c
+  runtime/src/spectrum.c
+  runtime/src/gpu.c
   runtime/fortran/cctk_Parameter.F90
   ${GEN}/common/cctki_params.c ${GEN}/common/cctki_thorns.c ${GEN}/common/cctki_aliases.c)
 target_include_directories(speccosmo_runtime PUBLIC
@@ -97,6 +108,44 @@ target_include_directories(speccosmo_runtime PUBLIC $<$<COMPILE_LANGUAGE:Fortran
 target_link_libraries(speccosmo_runtime PUBLIC MPI::MPI_C ${HDF5_C_LIBRARIES} ${FFTW_MPI_LIB} ${FFTW_LIB} m)
 target_include_directories(speccosmo_runtime PUBLIC ${HDF5_C_INCLUDE_DIRS})
 target_compile_definitions(speccosmo_runtime PUBLIC ${HDF5_C_DEFINITIONS} PRIVATE SPECCOSMO_VERSION="${PROJECT_VERSION}")
+
+# NVIDIA GPU support (cuFFT spectral derivatives) ---------------------------------
+# auto: build it when a CUDA compiler is found; the program uses the GPU only if one is present.
+set(SPECCOSMO_CUDA "auto" CACHE STRING "Build NVIDIA GPU support: auto, on or off")
+set(_want_cuda OFF)
+if(SPECCOSMO_CUDA STREQUAL "on" OR SPECCOSMO_CUDA STREQUAL "ON")
+  set(_want_cuda ON)
+elseif(SPECCOSMO_CUDA STREQUAL "auto" AND NOT APPLE)
+  include(CheckLanguage)
+  check_language(CUDA)
+  if(CMAKE_CUDA_COMPILER)
+    set(_want_cuda ON)
+  endif()
+endif()
+if(_want_cuda)
+  if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
+    # every major architecture the CUDA toolkit supports (sm_80 code also runs on A10/L4/RTX
+    # 30xx/40xx), plus PTX for newer GPUs; set -DCMAKE_CUDA_ARCHITECTURES=80 etc. for just one
+    if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
+      set(CMAKE_CUDA_ARCHITECTURES all-major)
+    else()
+      set(CMAKE_CUDA_ARCHITECTURES "80-real;90")
+    endif()
+  endif()
+  enable_language(CUDA)
+  find_package(CUDAToolkit REQUIRED)
+  target_sources(speccosmo_runtime PRIVATE runtime/src/specderiv_cuda.cu)
+  # the target exists before CUDA is enabled, so it did not pick up the default
+  set_property(TARGET speccosmo_runtime PROPERTY CUDA_ARCHITECTURES ${CMAKE_CUDA_ARCHITECTURES})
+  # no fused multiply-adds, as for the thorns: GPU RK updates round like the CPU's
+  target_compile_options(speccosmo_runtime PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:--fmad=false>)
+  set_source_files_properties(runtime/src/specderiv.c runtime/src/gpu.c runtime/src/flesh.c runtime/src/grid.c
+                              PROPERTIES COMPILE_DEFINITIONS SPECCOSMO_CUDA)
+  target_link_libraries(speccosmo_runtime PUBLIC CUDA::cufft CUDA::cudart)
+  message(STATUS "GPU support: CUDA ${CUDAToolkit_VERSION}, architectures ${CMAKE_CUDA_ARCHITECTURES}")
+else()
+  message(STATUS "GPU support: off")
+endif()
 
 # Bindings of the infrastructure pseudo-thorns (parameters/groups of driver, IO, ...)
 foreach(d ${INFRA_DIRS})
@@ -117,6 +166,30 @@ foreach(t ${SPECCOSMO_THORNS})
     endif()
   endforeach()
   list(APPEND files ${GEN}/${t}/cctki_bindings_${t}.c)
+  if(_want_cuda AND t STREQUAL "SpecGRMHD")
+    # The files whose loops (SC_LOOP3, see SpecGRMHD/src/sc_parfor.h) can run on the GPU are
+    # compiled together as one CUDA file, so the helper functions they share are in the same
+    # unit. Each file's own macros are undefined after it, as they would be in separate files.
+    set(_gpu_cu ${CMAKE_BINARY_DIR}/gpu/SpecGRMHD_gpu.cu)
+    set(_txt "/* Generated by CMakeLists.txt: SpecGRMHD files compiled for the GPU. */\n")
+    string(APPEND _txt "#define OMPI_SKIP_MPICXX 1\n#define MPICH_SKIP_MPICXX 1\n")
+    string(APPEND _txt "#include <assert.h>\n#include <math.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#include <mpi.h>\n")
+    string(APPEND _txt "#include \"cctk.h\"\n#include \"speccosmo_gpu.h\"\nextern \"C\" {\n")
+    foreach(g Evolution-BSSN.c Evolution-MHD.c Evolution-Dark.c BSSN-2-ADM.c matrix.c)
+      set(_f ${SPECCOSMO_THORN_DIR}/${t}/src/${g})
+      list(REMOVE_ITEM files ${_f})
+      string(APPEND _txt "#include \"${_f}\"\n")
+      file(STRINGS ${_f} _defs REGEX "^[ \t]*#[ \t]*define[ \t]+[A-Za-z_]")
+      foreach(_d ${_defs})
+        string(REGEX REPLACE "^[ \t]*#[ \t]*define[ \t]+([A-Za-z_0-9]+).*" "\\1" _n "${_d}")
+        string(APPEND _txt "#undef ${_n}\n")
+      endforeach()
+      set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_f})
+    endforeach()
+    string(APPEND _txt "}\n")
+    file(GENERATE OUTPUT ${_gpu_cu} CONTENT "${_txt}")
+    list(APPEND files ${_gpu_cu})
+  endif()
   add_library(thorn_${t} OBJECT ${files})
   if(t STREQUAL "SpecGRMHD" AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
     # GCC's -O2/-O3 passes take over 20 minutes and more than 2.5 GB of memory on this file (one
@@ -132,8 +205,13 @@ foreach(t ${SPECCOSMO_THORNS})
   target_compile_options(thorn_${t} PRIVATE
     $<$<COMPILE_LANGUAGE:Fortran>:${FORTRAN_FLAGS} -DFCODE>
     $<$<COMPILE_LANGUAGE:C>:${C_WARN_FLAGS}>
-    $<$<COMPILE_LANGUAGE:CXX>:${C_WARN_FLAGS}>)
-  target_compile_definitions(thorn_${t} PRIVATE THORN_IS_${t} CCODE)
+    $<$<COMPILE_LANGUAGE:CXX>:${C_WARN_FLAGS}>
+    $<$<COMPILE_LANGUAGE:CUDA>:--extended-lambda --expt-relaxed-constexpr --fmad=false --diag-suppress=177,550,1650,20012>)
+  if(_want_cuda)
+    set_property(TARGET thorn_${t} PROPERTY CUDA_ARCHITECTURES ${CMAKE_CUDA_ARCHITECTURES})
+    set_property(TARGET thorn_${t} PROPERTY CUDA_STANDARD 17)
+  endif()
+  target_compile_definitions(thorn_${t} PRIVATE THORN_IS_${t} CCODE SPECCOSMO_STANDALONE)
   add_dependencies(thorn_${t} speccosmo_runtime)
   target_include_directories(thorn_${t} PRIVATE ${CMAKE_BINARY_DIR}/fmod/runtime)
   target_link_libraries(thorn_${t} PRIVATE MPI::MPI_C MPI::MPI_CXX MPI::MPI_Fortran)

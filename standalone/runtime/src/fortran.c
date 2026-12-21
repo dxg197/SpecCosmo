@@ -63,6 +63,12 @@ void cctk_reduce_(int *ierr, CCTK_POINTER *gh, const int *proc, const int *handl
   *ierr = CCTK_Reduce(GHP(gh), *proc, *handle, *nout, *outtype, out, 1, *vi);
 }
 
+/* CCTK_ReduceLocScalar: global reduction of one process-local value (e.g. a sum over a slab) */
+void cctk_reducelocscalar_(int *ierr, CCTK_POINTER *gh, const int *proc, const int *handle, const void *in, void *out,
+                           const int *type) {
+  *ierr = CCTK_ReduceLocalScalar(GHP(gh), *proc, *handle, in, out, *type);
+}
+
 int cctk_equals_(CCTK_POINTER *a, const char *b, size_t lb) {
   char *s = fstr(b, lb);
   int r = CCTK_Equals((const char *)*a, s);

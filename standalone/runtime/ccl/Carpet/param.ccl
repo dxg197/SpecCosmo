@@ -28,7 +28,7 @@ private:
 KEYWORD decomposition "How grid points are distributed over MPI processes"
 {
   "fftw-slab" :: "z-slabs aligned with the FFTW-MPI slab decomposition (recommended for spectral runs)"
-  "z-slab"    :: "Even z-slabs"
+  "z-slab"    :: "Even z-slabs (spectral derivatives stop unless the process count divides the z points evenly)"
 } "fftw-slab"
 
 BOOLEAN reduce_include_outer_boundary "Reduce over all grid points including boundary/ghost zones, with the outermost layer weighted 1/2 (CarpetReduce convention, required by the spectral box-length computation). If no, only interior points are used."
@@ -47,6 +47,9 @@ CCTK_INT refinement_factor "Compatibility only"
 BOOLEAN enable_all_storage "Compatibility only: storage for all groups is always enabled"
 {
 } "yes"
+BOOLEAN init_fill_timelevels "Copy the initial data into the past time levels (as Carpet does); otherwise they start as zero"
+{
+} "no"
 BOOLEAN poison_new_timelevels "Compatibility only"
 {
 } "no"

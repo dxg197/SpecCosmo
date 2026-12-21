@@ -105,7 +105,7 @@ contains
 	end do
     
     if (rho0.ne.zero) then
-       eps = (eps_cof*Rad_Const*SIE*(itemp**4) - irho_dark)/irho - 1.0
+       eps = (eps_cof*Rad_Const*SIE*(itemp**4) - irho_dark - irad)/irho - 1.0
     else
        eps = 0.0
     end if
@@ -135,7 +135,7 @@ contains
     
     do m = 0,3
      do n = 0,3
-      Tvac(m,n) = cosmo_constant*g_inv(m,n)/(8.0*pi)
+      Tvac(m,n) = -cosmo_constant*g_inv(m,n)/(8.0*pi) ! sign as in SpecGRMHD/Evolution-Dark.c
      end do
     end do
     

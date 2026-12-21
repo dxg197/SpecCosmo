@@ -22,6 +22,7 @@ Command line:
     speccosmo_remote.py list | probe NAME | build NAME
     speccosmo_remote.py submit NAME run.par [--nprocs N] [--nodes N] [--walltime HH:MM:SS] ...
     speccosmo_remote.py jobs | status JOB | log JOB | stop JOB | cancel JOB | fetch JOB [DEST] | resume JOB
+    speccosmo_remote.py analyze JOB [summary | list | get FILE]   (reduced on the remote computer)
 """
 import argparse
 import datetime
@@ -36,9 +37,13 @@ import shlex
 import subprocess
 import sys
 import tarfile
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+from speccosmo_analyze import format_summary  # noqa: E402 - re-exported for the GUI
 CONFIG_DIR = os.path.expanduser(os.environ.get("SPECCOSMO_CONFIG_DIR", "~/.speccosmo"))
 REMOTES_FILE = os.path.join(CONFIG_DIR, "remotes.json")
 JOBS_FILE = os.path.join(CONFIG_DIR, "jobs.json")
@@ -126,20 +131,38 @@ def get_job(job_id):
     raise RemoteError("no job %r in %s" % (job_id, JOBS_FILE))
 
 
+_jobs_lock = threading.Lock()  # the GUI updates jobs.json from several threads
+
+
 def update_job(job):
-    allj = [j for j in jobs() if j["id"] != job["id"]]
-    allj.append(job)
-    allj.sort(key=lambda j: j.get("submitted", ""))
-    _save(JOBS_FILE, allj)
+    with _jobs_lock:
+        allj = [j for j in jobs() if j["id"] != job["id"]]
+        allj.append(job)
+        allj.sort(key=lambda j: j.get("submitted", ""))
+        _save(JOBS_FILE, allj)
+
+
+def merge_job(job_id, fields):
+    """Update some fields of the stored record as it is now (another thread may have changed it while
+    we were talking to the remote computer). A job removed meanwhile stays removed."""
+    with _jobs_lock:
+        allj = jobs()
+        for j in allj:
+            if j["id"] == job_id:
+                j.update(fields)
+                _save(JOBS_FILE, allj)
+                return j
+    return dict({"id": job_id}, **fields)  # removed from the list meanwhile: not stored again
 
 
 # ----------------------------------------------------------------------------- ssh transport
 class Remote:
     def __init__(self, profile):
         self.p = profile
-        # ssh control sockets: Unix socket paths are limited to 104 bytes on macOS
+        # ssh control sockets: Unix socket paths are limited to 104 bytes on macOS; the path is
+        # <dir>/<40-character %C hash>, and ssh first binds a temporary name 17 characters longer
         self.cm_dir = os.path.join(CONFIG_DIR, "cm")
-        if len(self.cm_dir) + 42 > 100:
+        if len(self.cm_dir) + 1 + 40 + 17 > 103:
             self.cm_dir = "/tmp/speccosmo-cm-%d" % os.getuid()
         os.makedirs(self.cm_dir, mode=0o700, exist_ok=True)
         os.chmod(self.cm_dir, 0o700)
@@ -194,7 +217,13 @@ class Remote:
         ex = " ".join("--exclude=%s" % shlex.quote(e) for e in excludes)
         cmd = self._ssh_base() + ["bash -lc %s" % shlex.quote("cd %s && tar -czf - %s ." % (_q(remote_dir), ex))]
         with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as p:
-            with tarfile.open(fileobj=p.stdout, mode="r|gz") as tf:
+            try:
+                tf = tarfile.open(fileobj=p.stdout, mode="r|gz")
+            except tarfile.ReadError:
+                p.wait()
+                raise RemoteError("download failed: %s" % (p.stderr.read().decode(errors="replace")[-500:]
+                                                           or "no data from %s" % self.p["host"]))
+            with tf:
                 for m in tf:
                     if m.name.startswith("/") or ".." in m.name.split("/") or not (m.isfile() or m.isdir()):
                         continue  # never write outside the destination; skip links and devices
@@ -203,7 +232,10 @@ class Remote:
                     else:
                         tf.extract(m, local_dir)
             err = p.stderr.read().decode(errors="replace")
-            if p.wait() != 0:
+            rc = p.wait()
+            if rc == 1 and "changed as we read it" in err:
+                return  # GNU tar: a file of the running job grew meanwhile; everything was copied
+            if rc != 0:
                 raise RemoteError("download failed: %s" % err[-500:])
 
 
@@ -366,8 +398,14 @@ find_fftw() {
 configure_and_build() {  # $1 = description, $2 = log tag; compilers are the MPI wrappers on PATH
   local tag="$2" fftw; fftw="$(find_fftw)"
   [ -n "$fftw" ] && export FFTW_DIR="$fftw"
-  local cuda_flag="-DSPECCOSMO_CUDA=OFF"
-  [ "$WANT_CUDA" = 1 ] && command -v nvcc >/dev/null 2>&1 && cuda_flag="-DSPECCOSMO_CUDA=ON"
+  local cuda_flag="-DSPECCOSMO_CUDA=off"
+  if [ "$WANT_CUDA" = 1 ]; then
+    command -v nvcc >/dev/null 2>&1 || { log "no nvcc for a GPU build ($1)"; return 1; }
+    cuda_flag="-DSPECCOSMO_CUDA=on"
+    # compile for the GPU on this machine if there is one, else for the usual architectures
+    local cc; cc="$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | head -1 | tr -d ' .')"
+    [ -n "$cc" ] && cuda_flag="$cuda_flag -DCMAKE_CUDA_ARCHITECTURES=$cc"
+  fi
   rm -rf build
   cmake -S src/standalone -B build -DCMAKE_BUILD_TYPE=Release -DSPECCOSMO_THORN_DIR="$RT/src" \
         -DCMAKE_C_COMPILER=mpicc -DCMAKE_CXX_COMPILER=mpicxx -DCMAKE_Fortran_COMPILER=mpifort \
@@ -414,7 +452,12 @@ try_conda() {
     fi
     log "creating conda-forge toolchain in $tc (one time, a few minutes)"
     local pk="c-compiler cxx-compiler fortran-compiler openmpi=5 fftw=*=mpi_openmpi* hdf5=*=nompi* cmake make python"
-    [ "$WANT_CUDA" = 1 ] && pk="$pk cuda-nvcc cuda-cudart-dev libcufft-dev"
+    if [ "$WANT_CUDA" = 1 ]; then
+      pk="$pk cuda-nvcc cuda-cudart-dev libcufft-dev"
+      # not newer than the driver supports (when the driver is visible here)
+      local cv; cv="$(nvidia-smi 2>/dev/null | grep -o 'CUDA Version: [0-9]*\.[0-9]*' | awk '{print $3}')"
+      [ -n "$cv" ] && pk="$pk cuda-version=$cv"
+    fi
     MAMBA_ROOT_PREFIX="$CACHE/toolchains/mamba" "$CACHE/toolchains/bin/micromamba" create -y -q -p "$tc" -c conda-forge $pk > "$RT/conda.log" 2>&1 \
       || { log "conda toolchain failed"; tail -5 "$RT/conda.log"; return 1; }
     touch "$tc/.complete"
@@ -447,7 +490,7 @@ case "$TOOLCHAIN" in
 esac
 [ -n "$STRATEGY" ] || { log "FAILED: no toolchain worked"; exit 1; }
 MPIV="$(mpirun --version 2>&1 | head -1)"
-CUDA=0; grep -q "SPECCOSMO_CUDA:BOOL=ON" build/CMakeCache.txt 2>/dev/null && CUDA=1
+CUDA=0; grep -q "^CMAKE_CUDA_COMPILER:[A-Z]*=/" build/CMakeCache.txt 2>/dev/null && CUDA=1
 printf '{"strategy": "%s", "detail": "%s", "mpi": "%s", "cuda": %s, "host": "%s", "built": "%s"}\n' \
   "$STRATEGY" "$DETAIL" "$(echo "$MPIV" | tr -d '"')" "$CUDA" "$(hostname)" "$(date -u +%FT%TZ)" > build-info.json
 touch .complete
@@ -499,15 +542,24 @@ def ensure_runtime(profile, info=None, want_cuda=False, log=print, bundle_path=N
 
 # ----------------------------------------------------------------------------- jobs
 def _par_value(text, key):
-    m = re.search(r"(?im)^\s*%s\s*=\s*\"?([^\"\n#]*)\"?" % re.escape(key), text)
-    return m.group(1).strip() if m else None
+    """The value of the last assignment of key; "IO::x" also matches the "IOUtil::x" spelling."""
+    k = re.escape(key)
+    if key.lower().startswith("io::"):
+        k = r"IO(?:Util)?::" + re.escape(key[4:])
+    ms = re.findall(r"(?im)^\s*%s\s*=\s*\"?([^\"\n#]*)\"?" % k, text)
+    return ms[-1].strip() if ms else None
 
 
 def _walltime_minutes(wt):
+    """Slurm wall-time formats: M, M:S, H:M:S, D-H, D-H:M, D-H:M:S."""
     parts = [int(x) for x in wt.replace("-", ":").split(":")]
-    if "-" in wt:  # D-HH:MM:SS
+    if "-" not in wt and len(parts) == 1:
+        return float(parts[0])
+    if "-" not in wt and len(parts) == 2:
+        return parts[0] + parts[1] / 60.0
+    if "-" in wt:  # D-H[:M[:S]]
         d, rest = parts[0], parts[1:]
-        parts = [d * 24 + rest[0]] + rest[1:]
+        parts = [d * 24 + rest[0]] + rest[1:] + [0] * (3 - len(rest))
     while len(parts) < 3:
         parts = [0] + parts
     return parts[0] * 60 + parts[1] + parts[2] / 60.0
@@ -537,7 +589,9 @@ def job_script(profile, info, job, rt, build_info):
         if job.get("account"):
             L.append("#PBS -A %s" % job["account"])
     L += ["", "cd %s" % shlex.quote(job["run_dir"]), "date -u +%s > .started", profile.get("setup") or "",
-          "source %s/env.sh" % shlex.quote(rt)]
+          "source %s/env.sh" % shlex.quote(rt),
+          # cloud GPU containers often log in as root, which Open MPI refuses without these
+          '[ "$(id -u)" = 0 ] && export OMPI_ALLOW_RUN_AS_ROOT=1 OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1']
     exe = "%s/build/speccosmo" % rt
     launcher = profile.get("launcher", "auto")
     if launcher == "srun" and sched == "slurm":
@@ -545,20 +599,32 @@ def job_script(profile, info, job, rt, build_info):
     elif job["nprocs"] == 1 and sched == "direct":
         run = "%s run.par" % shlex.quote(exe)
     else:
-        run = "mpirun -np %d %s run.par" % (job["nprocs"], shlex.quote(exe))
+        # Open MPI binds each process to a core by default; under Slurm on hyperthreaded nodes
+        # (CPUs = 2 x cores) "--ntasks=N" then asks for more cores than the allocation has and
+        # mpirun refuses to start. Binding off lets the kernel place the processes.
+        L.append('SC_BIND=""; mpirun --version 2>&1 | grep -q "Open MPI" && SC_BIND="--bind-to none"')
+        run = "mpirun $SC_BIND -np %d %s run.par" % (job["nprocs"], shlex.quote(exe))
     L += ["echo \"[speccosmo] $(hostname) $(date -u +%FT%TZ): " + run.replace('"', '\\"') + "\"", run,
           "echo $? > .exit", ""]
     return "\n".join(L)
 
 
 def submit(profile_name, par_path, nprocs=1, nodes=1, walltime="01:00:00", partition=None, account=None, qos=None,
-           gpus=None, name=None, log=print, recover_from=None, bundle_path=None):
+           gpus=None, name=None, log=print, recover_from=None, bundle_path=None, par_text=None):
+    """par_text, if given, is used instead of reading par_path (resume: the remote run.par)."""
     profile = get_profile(profile_name)
     info = probe(profile)
-    want_cuda = bool(gpus) and str(gpus) not in ("0", "none")
+    if gpus is None and str(profile.get("gpus", "auto")) == "auto" and info.get("scheduler") == "direct" \
+            and int(info.get("gpus") or 0) > 0:
+        gpus = "1"  # a single machine with an NVIDIA GPU: use it
+        log("found %s NVIDIA GPU(s) on %s; building with GPU support" % (info.get("gpus"), profile["host"]))
+    want_cuda = bool(gpus) and str(gpus) not in ("0", "none", "auto")
     rt, build_info = ensure_runtime(profile, info, want_cuda=want_cuda, log=log, bundle_path=bundle_path)
-    with open(par_path) as fh:
-        par = fh.read()
+    if par_text is None:
+        with open(par_path) as fh:
+            par = fh.read()
+    else:
+        par = par_text
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d-%H%M%S")
     base = re.sub(r"[^A-Za-z0-9_.-]", "_", name or os.path.splitext(os.path.basename(par_path))[0])
     tag = "%s-%s" % (stamp, secrets.token_hex(3))
@@ -568,6 +634,11 @@ def submit(profile_name, par_path, nprocs=1, nodes=1, walltime="01:00:00", parti
     wt_min = _walltime_minutes(walltime)
     if info["scheduler"] != "direct" and wt_min > 20:
         extra.append("Cactus::max_runtime = %d" % int(wt_min - 10))
+        # max_runtime only counts with terminate = runtime/any; iteration (the default), time and either
+        # become "any", which still stops at their own criterion
+        term = (_par_value(par, "Cactus::terminate") or "iteration").lower()
+        if term in ("iteration", "time", "either"):
+            extra.append('Cactus::terminate = "any"')
     if recover_from:
         extra += ['IO::recover = "auto"', 'IO::recover_dir = "%s"' % recover_from]
     par_text = par.rstrip("\n") + "\n" + "\n".join(extra) + "\n"
@@ -607,31 +678,34 @@ def submit(profile_name, par_path, nprocs=1, nodes=1, walltime="01:00:00", parti
 
 
 STATUS_SCRIPT = r'''
-cd RUNDIR 2>/dev/null || { echo "rundir=missing"; exit 0; }
+cd @RUNDIR@ 2>/dev/null || { echo "rundir=missing"; exit 0; }
 echo "started=$(cat .started 2>/dev/null)"; echo "exit=$(cat .exit 2>/dev/null)"
-case SCHED in
-  slurm) [ -n "SID" ] && echo "sched=$(squeue -h -j SID -o %T 2>/dev/null)";
-         [ -n "SID" ] && echo "acct=$(sacct -n -X -j SID -o State 2>/dev/null | head -1 | tr -d ' ')";
-         [ -z "SID" ] && echo "byname=$(squeue -h -n NAME -o %i 2>/dev/null | head -1)" ;;
-  pbs)   [ -n "SID" ] && echo "sched=$(qstat -f SID 2>/dev/null | awk -F'= ' '/job_state/ {print $2}')" ;;
+case @SCHED@ in
+  slurm) [ -n "@SID@" ] && echo "sched=$(squeue -h -j @SID@ -o %T 2>/dev/null)";
+         [ -n "@SID@" ] && echo "acct=$(sacct -n -X -j @SID@ -o State 2>/dev/null | head -1 | tr -d ' ')";
+         [ -z "@SID@" ] && echo "byname=$(squeue -h -n @NAME@ -o %i 2>/dev/null | head -1)" ;;
+  pbs)   [ -n "@SID@" ] && echo "sched=$(qstat -f @SID@ 2>/dev/null | awk -F'= ' '/job_state/ {print $2}')" ;;
   direct) [ -f job.pid ] && kill -0 "$(cat job.pid)" 2>/dev/null && echo "sched=RUNNING" ;;
 esac
 f=job.out
 echo "last=$(grep -E '^ +[0-9]+ +[-0-9.e+]+ +\|' $f 2>/dev/null | tail -1 | awk '{print $1" "$2}')"
 grep -q 'evolution finished' $f 2>/dev/null && echo "finished=$(grep 'evolution finished' $f | tail -1)"
-echo "size_kb=$(du -sk OUTDIR 2>/dev/null | cut -f1)"
+echo "size_kb=$(du -sk @OUTDIR@ 2>/dev/null | cut -f1)"
 '''
 
 
 def status(job_id):
     job = get_job(job_id)
     profile = get_profile(job["profile"])
-    s = STATUS_SCRIPT.replace("RUNDIR", _q(job["run_dir"])).replace("SCHED", job["scheduler"]) \
-        .replace("SID", job.get("sched_id") or "").replace("NAME", "sc-" + job["tag"]).replace("OUTDIR", shlex.quote(job["out_dir"]))
+    # one pass, so that a value containing another token (a par file named SIDM.par) stays intact
+    subst = {"@RUNDIR@": _q(job["run_dir"]), "@SCHED@": job["scheduler"], "@SID@": job.get("sched_id") or "",
+             "@NAME@": "sc-" + job["tag"], "@OUTDIR@": shlex.quote(job["out_dir"])}
+    s = re.sub(r"@(RUNDIR|SCHED|SID|NAME|OUTDIR)@", lambda m: subst[m.group(0)], STATUS_SCRIPT)
     out = Remote(profile).run(s, timeout=60)
     kv = dict(l.split("=", 1) for l in out.splitlines() if "=" in l)
+    fields = {}
     if kv.get("byname") and not job.get("sched_id"):  # reconcile a submission whose answer was lost
-        job["sched_id"] = kv["byname"]
+        fields["sched_id"] = job["sched_id"] = kv["byname"]
     sched = (kv.get("sched") or "").upper()
     if kv.get("rundir") == "missing":
         state = "MISSING"
@@ -651,12 +725,9 @@ def status(job_id):
         state = "NOT STARTED (cancelled?)" if job.get("sched_id") else job["state"]
     else:
         state = job.get("state", "?")
-    job["state"] = state
-    job["progress"] = kv.get("last", "")
-    job["output_kb"] = kv.get("size_kb", "")
-    job["checked"] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
-    update_job(job)
-    return job
+    fields.update(state=state, progress=kv.get("last", ""), output_kb=kv.get("size_kb", ""),
+                  checked=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"))
+    return merge_job(job_id, fields)
 
 
 def log_tail(job_id, lines=60):
@@ -703,17 +774,53 @@ def fetch(job_id, dest=None, include_checkpoints=False, include_hdf5=True, log=p
     return dest
 
 
+# ----------------------------------------------------------------------------- analysis in place
+ANALYZE_SCRIPT = os.path.join(HERE, "speccosmo_analyze.py")
+
+
+def _analyze(job_id, *args, timeout=300):
+    """Run speccosmo_analyze.py on the computer that holds the job's output (sent on stdin, nothing
+    is installed there) and return its text output. Only the reduced result travels."""
+    job = get_job(job_id)
+    with open(ANALYZE_SCRIPT, "rb") as fh:
+        code = fh.read()
+    argv = " ".join([_q(job["run_dir"]), shlex.quote(job["out_dir"])] + [shlex.quote(str(a)) for a in args[1:]])
+    script = ('PY=$(command -v python3 || command -v python) || { echo "no python3 on this computer" >&2; exit 3; }\n'
+              '"$PY" - %s %s' % (shlex.quote(args[0]), argv))
+    return Remote(get_profile(job["profile"])).run(script, stdin_data=code, timeout=timeout)
+
+
+def analyze_list(job_id):
+    """The job's ASCII output files and their sizes, listed on the remote computer."""
+    return json.loads(_analyze(job_id, "list"))
+
+
+def analyze_get(job_id, name, maxpoints=2000):
+    """One output file reduced on the remote computer (scalars decimated, last 1D block,
+    at most 8 spectra), in the file's own format."""
+    return _analyze(job_id, "get", name, int(maxpoints))
+
+
+def analyze_summary(job_id):
+    """Latest cosmology scalars, scale-factor printouts, progress and NaN warnings of a job."""
+    return json.loads(_analyze(job_id, "summary"))
+
+
 def resume(job_id, nprocs=None, walltime=None, log=print):
     """Start a new job that recovers from the latest checkpoint of an earlier one."""
     job = get_job(job_id)
     profile = get_profile(job["profile"])
-    out = Remote(profile).run("grep -iE '^\\s*IO(Util)?::checkpoint_dir' %s/run.par | tail -1" % _q(job["run_dir"]),
-                              timeout=60, check=False)
-    cp = re.sub(r'^[^=]*=\s*"?([^"]*)"?.*$', r"\1", out.strip()) if out.strip() else job["out_dir"]
+    # the parameters the job actually ran with (the local .par may have been edited or deleted since)
+    run_par = Remote(profile).run("cat %s/run.par" % _q(job["run_dir"]), timeout=60)
+    # drop the lines an earlier submission added; submit() adds them again
+    run_par = run_par.split("\n# added by SpecCosmo remote submission\n")[0]
+    cp = _par_value(run_par, "IO::checkpoint_dir") or "$parfile"  # the runtime's default
+    cp = cp.replace("$parfile", "run")
     cp_dir = cp if cp.startswith("/") else "%s/%s" % (job["run_dir"], cp)
     return submit(job["profile"], job["par"], nprocs=nprocs or job["nprocs"], nodes=job["nodes"],
                   walltime=walltime or job["walltime"], partition=job.get("partition"), account=job.get("account"),
-                  qos=job.get("qos"), gpus=job.get("gpus"), name=job["name"], log=log, recover_from=cp_dir)
+                  qos=job.get("qos"), gpus=job.get("gpus"), name=job["name"], log=log, recover_from=cp_dir,
+                  par_text=run_par)
 
 
 # ----------------------------------------------------------------------------- command line
@@ -726,8 +833,10 @@ def main(argv=None):
         if k != "host":
             a.add_argument("--" + k.replace("_", "-"), dest=k)
     sub.add_parser("list")
-    for c in ("probe", "build", "remove"):
+    for c in ("probe", "remove"):
         sub.add_parser(c).add_argument("name")
+    bp = sub.add_parser("build")
+    bp.add_argument("name"); bp.add_argument("--gpu", action="store_true", help="build with NVIDIA GPU support")
     s = sub.add_parser("submit")
     s.add_argument("name"); s.add_argument("par")
     s.add_argument("--nprocs", type=int, default=1); s.add_argument("--nodes", type=int, default=1)
@@ -739,6 +848,10 @@ def main(argv=None):
     f = sub.add_parser("fetch")
     f.add_argument("job"); f.add_argument("dest", nargs="?"); f.add_argument("--checkpoints", action="store_true")
     f.add_argument("--no-hdf5", action="store_true")
+    an = sub.add_parser("analyze", help="analyze a job's output on the remote computer, without downloading it")
+    an.add_argument("job"); an.add_argument("what", nargs="?", default="summary", choices=("summary", "list", "get"))
+    an.add_argument("name", nargs="?", help="output file for 'get', e.g. scale_output.average.asc")
+    an.add_argument("--max-points", type=int, default=2000)
     args = ap.parse_args(argv)
     try:
         if args.cmd == "add":
@@ -753,7 +866,7 @@ def main(argv=None):
         elif args.cmd == "probe":
             print(describe(probe(get_profile(args.name))))
         elif args.cmd == "build":
-            rt, bi = ensure_runtime(get_profile(args.name))
+            rt, bi = ensure_runtime(get_profile(args.name), want_cuda=args.gpu)
             print(rt); print(json.dumps(bi, indent=1))
         elif args.cmd == "submit":
             job = submit(args.name, args.par, args.nprocs, args.nodes, args.walltime, args.partition, args.account,
@@ -775,6 +888,18 @@ def main(argv=None):
             print(fetch(args.job, args.dest, include_checkpoints=args.checkpoints, include_hdf5=not args.no_hdf5))
         elif args.cmd == "resume":
             print(resume(args.job)["id"])
+        elif args.cmd == "analyze":
+            if args.what == "summary":
+                print(format_summary(analyze_summary(args.job), args.job))
+            elif args.what == "list":
+                r = analyze_list(args.job)
+                for n, size in r["files"]:
+                    print("%10d  %s" % (size, n))
+                print("%d ASCII files, %d HDF5 files in %s" % (len(r["files"]), r["hdf5_files"], r["outdir"]))
+            else:
+                if not args.name:
+                    ap.error("analyze JOB get needs a file name")
+                print(analyze_get(args.job, args.name, args.max_points))
     except RemoteError as e:
         print("error: %s" % e, file=sys.stderr)
         return 1

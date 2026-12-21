@@ -14,6 +14,7 @@ module constants_init
   public Kilogram, Second, Meter, Kelvin, Density, SIE, Pressure, Ampere, Tesla, Gauss, E_Field
   public G_Kilogram, G_Second, G_Meter, G_Kelvin, G_Density, G_SIE, G_Pressure, G_Amp, G_Tesla, G_Gauss, G_E_Field
   public cc, GC, kB, cfC
+  public coord_rand
   
   CCTK_REAL, parameter :: zero = 0
   
@@ -163,5 +164,27 @@ module constants_init
 
   CCTK_REAL, parameter :: cfC = 1/(4*pi)                   !  Coloumb Force Constant
   
+contains
+
+  ! A deterministic pseudo-random number in [0,1) for a coordinate value: the same for x and its
+  ! periodic images x +- l (so ghost zones and all MPI decompositions agree), different for each
+  ! grid position. Replaces "seed = INT(x); call RANDOM_SEED(seed); call RANDOM_NUMBER(r)", where
+  ! RANDOM_SEED's first argument is SIZE (an output): it did not seed, so every point got fresh
+  ! numbers from the global stream (white noise, dependent on the decomposition), and INT(x)
+  ! overflowed for |x| > 2.1e9.
+  function coord_rand(x, l, d) result(r)
+    CCTK_REAL, intent(in) :: x, l, d
+    CCTK_REAL :: r
+    integer(8) :: q, nq, h
+    integer :: it
+    nq = max(1_8, nint(16.0d0*l/d, 8))
+    q = modulo(nint(16.0d0*modulo(x, l)/d, 8), nq)
+    h = mod(q, 2147483646_8) + 1_8
+    do it = 1, 4
+      h = mod(h*48271_8, 2147483647_8)
+    end do
+    r = dble(h - 1_8)/2147483646.0d0
+  end function coord_rand
+
 end module constants_init
 

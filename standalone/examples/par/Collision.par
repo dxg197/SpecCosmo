@@ -35,6 +35,7 @@ Carpet::refinement_factor                    = 2
 Carpet::enable_all_storage                   = "yes"
 Carpet::poison_new_timelevels                = "no" 
 Carpet::adaptive_stepsize                    = "yes" 
+Carpet::init_fill_timelevels                 = "yes"   # fill past time levels from the initial data (no NaN warnings in the first steps)
 
 CarpetLib::poison_new_memory                 = "no"  
 

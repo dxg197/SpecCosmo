@@ -20,6 +20,7 @@ USES CCTK_REAL Amp
 USES CCTK_REAL eps_cof
 USES CCTK_REAL eps_cof0
 USES CCTK_REAL velocity_spec
+USES CCTK_INT velocity_freq_max
 USES CCTK_REAL shift_vx
 USES CCTK_REAL shift_vy
 USES CCTK_REAL shift_vz

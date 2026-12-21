@@ -57,6 +57,13 @@ subroutine analysis1(CCTK_ARGUMENTS)
     call CCTK_ReductionHandle(handle, "minimum")
     call CCTK_Reduce(ierr, cctkGH, -1, handle, 1, CCTK_VARIABLE_REAL, zmin, 1, vindex)
   
+      ! periodic box N*dx: the coordinate extremes include the ghost zones (as in analysis3)
+      xmin = xmin + cctk_delta_space(1)*(cctk_nghostzones(1)-0.5)
+      xmax = xmax - cctk_delta_space(1)*(cctk_nghostzones(1)-0.5)
+      ymin = ymin + cctk_delta_space(2)*(cctk_nghostzones(2)-0.5)
+      ymax = ymax - cctk_delta_space(2)*(cctk_nghostzones(2)-0.5)
+      zmin = zmin + cctk_delta_space(3)*(cctk_nghostzones(3)-0.5)
+      zmax = zmax - cctk_delta_space(3)*(cctk_nghostzones(3)-0.5)
       volume = (xmax-xmin)*(ymax-ymin)*(zmax-zmin)
       
     call CCTK_ReductionHandle(handle, "average")
