@@ -1,0 +1,14 @@
+restricted:
+KEYWORD timestep_method "Method for setting the initial time step"
+{
+  "given"           :: "Use time::timestep"
+  "courant_static"  :: "dt = dtfac * min(dx, dy, dz)"
+} "courant_static"
+CCTK_REAL timestep "Time step for timestep_method = given"
+{
+  *:* :: "Any value"
+} 0.0
+CCTK_REAL dtfac "Courant factor for timestep_method = courant_static"
+{
+  0:* :: "Positive"
+} 0.5

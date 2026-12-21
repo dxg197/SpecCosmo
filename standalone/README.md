@@ -1,0 +1,193 @@
+# SpecCosmo — standalone application
+
+SpecCosmo simulates general-relativistic magnetohydrodynamics (GRMHD) of the early universe with
+spectral (FFT) or finite-difference derivatives, a BSSN space-time, dark matter, and adaptive
+Runge–Kutta time integration.
+
+This folder turns the SpecCosmo Cactus arrangement (thorns `SpecGRMHD`, `MHD_INIT`,
+`MHD_Analysis` and the modified `MoL`, at the top level of this repository) into a
+**self-contained program that does not need the Cactus framework or the Einstein Toolkit**.
+It provides:
+
+* `speccosmo`, an MPI program for macOS and Linux clusters;
+* a **graphical interface** (`gui/speccosmo_gui.py`) for setting every parameter, running locally and
+  writing SLURM/PBS job scripts;
+* output in **HDF5** (CarpetIOHDF5 layout, plus XDMF files for ParaView/VisIt) and in the existing
+  ASCII formats (CarpetIOScalar/CarpetIOASCII compatible), and HDF5 checkpoint/restart.
+
+The physics is compiled directly from the thorns in the parent directory, **unmodified**, so
+the Cactus build and the standalone build always use the same source. A small Cactus-compatible
+runtime (`runtime/`) provides the parts of the Cactus flesh, Carpet driver, MoL interface, IO and
+utility thorns that the physics uses. Interface code is generated at build time from the thorns'
+`interface.ccl`, `param.ccl` and `schedule.ccl` files by `tools/cclgen.py`, so edits to the physics
+or its `.ccl` files are picked up automatically.
+
+## Building
+
+Requirements: C, C++ and Fortran compilers; MPI; FFTW 3 with MPI support; HDF5 (C library);
+CMake ≥ 3.18; Python 3.
+
+**macOS (Homebrew)**
+
+```bash
+brew install cmake gcc open-mpi fftw hdf5
+cd standalone
+./build.sh
+```
+
+**Linux cluster**
+
+```bash
+module load cmake gcc openmpi fftw hdf5      # module names differ between sites
+cd standalone
+./build.sh                                   # or: ./build.sh --prefix $HOME/speccosmo
+```
+
+If CMake can't find a library, point it there, e.g. `FFTW_DIR=/path/to/fftw HDF5_ROOT=/path/to/hdf5 ./build.sh`.
+`./build.sh --debug` builds `build-debug/` with Fortran bounds checking. To build thorns from
+another location, pass `-DSPECCOSMO_THORN_DIR=/path/to/thorns` (to `build.sh` or `cmake`).
+
+The executable is `build/speccosmo`. The build also writes `build/generated/params_schema.json`
+(read by the GUI) and `build/speccosmo_config.json`, which records the MPI launcher that matches
+the MPI library used for the build.
+
+> **Use the matching `mpirun`.** If several MPI installations are present (e.g. Homebrew and MacPorts),
+> the first `mpirun` on your `PATH` may belong to a different one. `speccosmo` detects this and stops
+> with a message naming the correct launcher (the GUI uses it automatically).
+
+## Graphical interface
+
+```bash
+python3 gui/speccosmo_gui.py                 # starts with the Biermann 128³ setup
+python3 gui/speccosmo_gui.py my_run.par      # open an existing parameter file
+```
+
+* The tabs (**Grid & Time**, **Initial Data**, **Evolution**, **Time Integration**, **Analysis**,
+  **Output**) hold every parameter, with allowed values and descriptions. Hover over a name for
+  details; names that differ from the code default are shown in blue, invalid values in red.
+* **Search parameters** filters all tabs.
+* **Run** saves the parameter file, starts the simulation (locally with the chosen number of MPI
+  processes) and shows its output live. **Stop** ends the run cleanly after the current step,
+  writing a checkpoint if checkpointing is on; **Kill** stops it immediately.
+* **Export cluster job script** writes a SLURM or PBS script. It can make the job resume
+  automatically from the latest checkpoint and stop with a checkpoint 10 minutes before the
+  wall-time limit, so long runs can be chained by resubmitting.
+* **Results** lists the scalar and 1D output files and plots them (requires `matplotlib`).
+
+The default values come from `examples/par/Biermann_VIZ_128_GRc.par`. Only `tkinter` (part of most
+Python installations) is needed.
+
+## Command line
+
+```bash
+build/speccosmo run.par                              # one process
+/opt/homebrew/bin/mpirun -np 8 build/speccosmo run.par    # MPI (use your MPI's launcher)
+build/speccosmo --check run.par                      # validate parameters, print the schedule
+build/speccosmo --write-params all.par run.par       # write every effective parameter value
+```
+
+Parameter files use the Cactus format, so existing files work unchanged. `ActiveThorns` is
+accepted and ignored. Parameters of Cactus infrastructure thorns that have no meaning here (for
+example `CarpetLib::poison_new_memory`) are accepted. Unknown parameters print a warning; use
+`--strict` to treat them as errors.
+
+To stop a running simulation cleanly, create a file named `STOP` in its output directory or send
+it `SIGTERM`.
+
+### Parallel runs
+
+The grid is split into slabs along z that match FFTW's MPI data distribution. Because of how the
+spectral routines index FFTW's distributed dimension, **MPI runs need equal interior sizes in x
+and z** (`global_nx − 2·ghost_size = global_nz − 2·ghost_size`), and at most that many processes.
+For good load balance, use a process count that divides the interior size. Non-cubic grids, such
+as the 1D shock tubes, run on one process.
+
+## Output
+
+All files go to `IO::out_dir` (`$parfile` is replaced by the parameter file's name).
+
+| Parameters | Files | Format |
+|---|---|---|
+| `IOHDF5::out_every`, `out_vars` | `var.h5`, `var.xmf` | HDF5, one dataset per output (`SPECGRMHD::rho it=100 tl=0 rl=0`) with Carpet attributes (`origin`, `delta`, `time`, `iorigin`, …). Open `var.xmf` in ParaView or VisIt for a time series. |
+| `IOScalar::outScalar_*` | `var.minimum.asc`, `.maximum`, `.average`, `.norm2`, … | CarpetIOScalar ASCII |
+| `IOASCII::out1D_*`, `out2D_*`, `out3D_*` | `var.x.asc`, `.y`, `.z`, `.d`; `var.xy.asc`, …; `var.xyz.asc` | CarpetIOASCII |
+| `IOASCII::out0D_*` | `var..asc` | CarpetIOASCII 0D |
+| `IOBasic::outInfo_*` | screen | table of reductions per iteration |
+
+Reductions follow CarpetReduce conventions: all grid points are included, and the outermost layer
+in each direction has weight ½. The spectral routines rely on this convention to compute the box
+size from the coordinate range.
+
+The output directory also receives a copy of the parameter file and `parameters-effective.par`
+(every parameter's value). HDF5 files contain all parameters in
+`/Parameters and Global Attributes/All Parameters`.
+
+### Checkpoint and restart
+
+Set `IOUtil::checkpoint_every` (iterations), `checkpoint_every_walltime_hours` and/or
+`checkpoint_on_terminate`, with `IOHDF5::checkpoint = "yes"`. Checkpoints are
+`checkpoint_dir/checkpoint.itN.h5` and keep the last `checkpoint_keep` files. They hold global
+arrays, so a run can restart on a different number of processes. Parameters changed during the
+run (for example by the phase-transition analysis) are saved and restored. To restart, set
+`IO::recover = "auto"` and `IO::recover_dir` to the checkpoint directory.
+
+## Validation
+
+* **Shock tube 2** (`7×7×64`, RK45CK with adaptive step size, 250 iterations) against output of the
+  original Cactus build (November 2023): of the 1996 output files both runs have in
+  common, 1888 are identical and 41 differ only in the last digits (summation order). That
+  includes every evolved and constraint variable and the adaptive time steps. The remaining 67
+  files belong to 14 `MHD_Analysis` diagnostics (spectra, scale-factor and sound/Alfvén-speed
+  outputs) whose source changed in 2025, after the reference run of November 2023.
+* **MPI** (Biermann setup at 32³ with deterministic `swave3D` + `homo` initial data): 1, 2 and 4
+  processes give the same evolved variables to round-off (≈1e-13) when
+  `MHD_Analysis::keep_flat = "no"`. With `keep_flat = "yes"` results depend on the process
+  count because of note 2 below. The same is true under Cactus.
+* **Checkpoint/restart**: a run restarted from a checkpoint on the same number of processes is
+  bit-identical to an uninterrupted run (all 2348 output files). Restarting on a different
+  number of processes also works; the FFTW wisdom is regenerated automatically.
+
+## Notes on the physics code
+
+These came up while testing. The code was left unchanged; they are reported here for its authors.
+
+1. **Random perturbations depend on the number of MPI processes.** `spec_init.F90`,
+   `frw_linear.F90` and `frw_rot.F90` call `RANDOM_SEED(seed1)`. The first positional argument of `RANDOM_SEED` is
+   `SIZE`, an *output*, so this doesn't seed the generator. The following `RANDOM_NUMBER` calls
+   continue one global stream in grid-traversal order, so the initial perturbations change with
+   the number of processes. This is also true under Cactus. `RANDOM_SEED(PUT=...)` with a seed
+   derived from the global position would make them reproducible.
+2. **Rank-local averages in `analysis3.F90`** (lines ≈80–102): `TrK_avg` and `scale` are
+   averaged over the points of the *local* MPI process only, without an MPI reduction. Each
+   process therefore uses a different "average". With `keep_flat = "yes"` this rescales TrK
+   and changes the evolution, and the Hubble rate, scale factor, GW energy density and the
+   spectra normalized by them depend on the number of processes. An `MPI_Allreduce` of
+   `sum_TrK`, `sum_a` and `n` (or `CCTK_Reduce` with `"average"`) would fix it.
+3. **Out-of-bounds read in `analysis3.F90`** (around line 473): `epsilon(i,j,k)` is used after the
+   loops have finished, so `i, j, k` are one past the last point. The value read is whatever lies
+   next in memory, and it decides which branch of the cosmic-age calculation is taken.
+4. **`MoL/src/SetTime.c`, `MoL_ResetDeltaTime`**: for RK45/RK45CK on the fifth substep it reads
+   `alpha_array[6]` from a 6-element array. This only affects `cctk_delta_time` during the last
+   stage, which the physics code doesn't use, so results are unaffected.
+5. **Dealiasing in `SpecDeriv_*.c`** zeros modes with index `< N/3` or `> 2N/3`. That keeps the
+   *highest* wave numbers and removes the lowest, the reverse of the usual 2/3 rule. Worth
+   checking whether this is intended.
+6. **Non-cubic grids in parallel**: the spectral routines create FFTW plans with dimensions
+   `(sizex, sizey, sizez)` but index FFTW's distributed first dimension as z (see *Parallel runs*).
+
+## Repository layout
+
+```
+../SpecGRMHD, ../MHD_INIT, ../MHD_Analysis, ../MoL   physics thorns (shared with the Cactus build)
+runtime/           Cactus-compatible runtime: flesh API, grid driver, MoL glue, IO, Fortran bindings
+runtime/ccl/       parameter/interface definitions of the replaced Cactus infrastructure thorns
+tools/cclgen.py    generates bindings and the GUI parameter schema from the .ccl files
+gui/               graphical interface
+examples/par/      parameter files (Biermann_VIZ_128_GRc.par is the GUI default)
+```
+
+### Performance
+
+On an Apple M1, one right-hand-side evaluation of the Biermann setup at 32³ takes about 2 s on
+one process; nearly all of it is in the physics routines (`MHD_RHS`, `Dark_RHS`, `bssn_RHS`,
+`MHD_Tmunu`). A timer report by routine is printed at the end of every run.

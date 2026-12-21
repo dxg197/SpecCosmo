@@ -1,0 +1,29 @@
+private:
+CCTK_INT check_every "How often to check for NaNs (0 = never)"
+{
+  0:* :: "Iterations"
+} 0
+CCTK_INT check_after "Start checking after this iteration"
+{
+  0:* :: "Iteration"
+} 0
+STRING check_vars "Groups or variables to check"
+{
+  ".*" :: "Space-separated list of variable/group names"
+} ""
+KEYWORD check_for "What to look for"
+{
+  "NaN"  :: "NaN only"
+  "Inf"  :: "Infinity only"
+  "both" :: "NaN and Infinity"
+} "both"
+KEYWORD action_if_found "What to do when a NaN is found"
+{
+  "just warn" :: "Print a warning"
+  "terminate" :: "Write final output/checkpoint, then stop cleanly"
+  "abort"     :: "Abort immediately"
+} "just warn"
+CCTK_INT report_max "Maximum number of NaN points to report per variable (-1 = all)"
+{
+  -1:* :: ""
+} 10

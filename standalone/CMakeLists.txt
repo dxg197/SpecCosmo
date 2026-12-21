@@ -1,0 +1,149 @@
+cmake_minimum_required(VERSION 3.18)
+if(APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+  # some gfortran builds derive an invalid default target from very new Darwin kernels
+  set(CMAKE_OSX_DEPLOYMENT_TARGET "14.0" CACHE STRING "macOS deployment target")
+endif()
+project(SpecCosmo VERSION 1.0.0 LANGUAGES C CXX Fortran)
+
+# ---------------------------------------------------------------------------
+# SpecCosmo standalone build.
+#   The physics thorns in thorns/ are compiled unmodified against a small
+#   Cactus-compatible runtime (runtime/), whose bindings are generated from the
+#   thorns' *.ccl files by tools/cclgen.py at configure time.
+# ---------------------------------------------------------------------------
+
+set(SPECCOSMO_THORNS MHD_Analysis MHD_INIT MoL SpecGRMHD CACHE STRING "Physics thorns to build")
+# Where the thorns live: ./thorns if present, otherwise the parent directory
+# (the SpecCosmo repository keeps the thorns at its top level and this app in standalone/).
+if(EXISTS ${CMAKE_SOURCE_DIR}/thorns/SpecGRMHD)
+  set(_thorn_default ${CMAKE_SOURCE_DIR}/thorns)
+else()
+  get_filename_component(_thorn_default ${CMAKE_SOURCE_DIR}/.. ABSOLUTE)
+endif()
+set(SPECCOSMO_THORN_DIR ${_thorn_default} CACHE PATH "Directory containing the physics thorns")
+foreach(t ${SPECCOSMO_THORNS})
+  if(NOT EXISTS ${SPECCOSMO_THORN_DIR}/${t}/interface.ccl)
+    message(FATAL_ERROR "Thorn ${t} not found in ${SPECCOSMO_THORN_DIR}; set -DSPECCOSMO_THORN_DIR=<dir>")
+  endif()
+endforeach()
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
+find_package(MPI REQUIRED COMPONENTS C CXX Fortran)
+find_package(HDF5 REQUIRED COMPONENTS C)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
+# FFTW3 with MPI support -----------------------------------------------------
+find_path(FFTW_INCLUDE_DIR fftw3-mpi.h HINTS ENV FFTW_DIR ENV FFTW_ROOT ENV FFTW_HOME PATH_SUFFIXES include)
+find_library(FFTW_LIB fftw3 HINTS ENV FFTW_DIR ENV FFTW_ROOT ENV FFTW_HOME PATH_SUFFIXES lib lib64)
+find_library(FFTW_MPI_LIB fftw3_mpi HINTS ENV FFTW_DIR ENV FFTW_ROOT ENV FFTW_HOME PATH_SUFFIXES lib lib64)
+if(NOT FFTW_INCLUDE_DIR OR NOT FFTW_LIB OR NOT FFTW_MPI_LIB)
+  message(FATAL_ERROR "FFTW3 with MPI support (fftw3-mpi.h, libfftw3, libfftw3_mpi) not found. "
+                      "Set FFTW_DIR to its installation prefix (e.g. module load fftw; or brew install fftw open-mpi).")
+endif()
+message(STATUS "FFTW: ${FFTW_LIB} ${FFTW_MPI_LIB}")
+
+# Generated bindings -----------------------------------------------------------
+set(GEN ${CMAKE_BINARY_DIR}/generated)
+set(THORN_DIRS)
+foreach(t ${SPECCOSMO_THORNS})
+  list(APPEND THORN_DIRS ${SPECCOSMO_THORN_DIR}/${t})
+endforeach()
+file(GLOB INFRA_DIRS LIST_DIRECTORIES true ${CMAKE_SOURCE_DIR}/runtime/ccl/*)
+set(CCL_FILES)
+foreach(d ${THORN_DIRS})
+  file(GLOB _c ${d}/*.ccl)
+  list(APPEND CCL_FILES ${_c})
+endforeach()
+file(GLOB_RECURSE _c ${CMAKE_SOURCE_DIR}/runtime/ccl/*.ccl)
+list(APPEND CCL_FILES ${_c})
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CCL_FILES} ${CMAKE_SOURCE_DIR}/tools/cclgen.py)
+execute_process(
+  COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/cclgen.py ${GEN} ${THORN_DIRS} --infra ${INFRA_DIRS}
+  RESULT_VARIABLE GEN_RESULT)
+if(NOT GEN_RESULT EQUAL 0)
+  message(FATAL_ERROR "cclgen.py failed")
+endif()
+
+# Common flags -----------------------------------------------------------------
+set(CMAKE_C_STANDARD 99)
+set(CMAKE_C_EXTENSIONS ON)
+set(CMAKE_CXX_STANDARD 11)
+set(CMAKE_POSITION_INDEPENDENT_CODE OFF)
+if(CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
+  set(FORTRAN_FLAGS -cpp -ffree-line-length-none -fno-range-check -fbacktrace)
+elseif(CMAKE_Fortran_COMPILER_ID MATCHES "Intel")
+  set(FORTRAN_FLAGS -fpp)
+else()
+  set(FORTRAN_FLAGS -cpp)
+endif()
+if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
+  set(C_WARN_FLAGS -Wno-unused-variable -Wno-unused-but-set-variable -Wno-unused-parameter)
+endif()
+
+# Runtime library ----------------------------------------------------------------
+add_library(speccosmo_runtime STATIC
+  runtime/src/flesh.c runtime/src/params.c runtime/src/schedule.c runtime/src/grid.c
+  runtime/src/util.c runtime/src/reduce.c runtime/src/io.c runtime/src/fortran.c
+  runtime/fortran/cctk_Parameter.F90
+  ${GEN}/common/cctki_params.c ${GEN}/common/cctki_thorns.c ${GEN}/common/cctki_aliases.c)
+target_include_directories(speccosmo_runtime PUBLIC
+  ${CMAKE_SOURCE_DIR}/runtime/include ${GEN}/common ${FFTW_INCLUDE_DIR})
+# runtime sources use a neutral thorn identity
+target_include_directories(speccosmo_runtime PRIVATE ${CMAKE_SOURCE_DIR}/runtime/include/runtime_thorn)
+set_target_properties(speccosmo_runtime PROPERTIES Fortran_MODULE_DIRECTORY ${CMAKE_BINARY_DIR}/fmod/runtime)
+target_include_directories(speccosmo_runtime PUBLIC $<$<COMPILE_LANGUAGE:Fortran>:${CMAKE_BINARY_DIR}/fmod/runtime>)
+target_link_libraries(speccosmo_runtime PUBLIC MPI::MPI_C ${HDF5_C_LIBRARIES} ${FFTW_MPI_LIB} ${FFTW_LIB} m)
+target_include_directories(speccosmo_runtime PUBLIC ${HDF5_C_INCLUDE_DIRS})
+target_compile_definitions(speccosmo_runtime PUBLIC ${HDF5_C_DEFINITIONS} PRIVATE SPECCOSMO_VERSION="${PROJECT_VERSION}")
+
+# Bindings of the infrastructure pseudo-thorns (parameters/groups of driver, IO, ...)
+foreach(d ${INFRA_DIRS})
+  get_filename_component(it ${d} NAME)
+  set(f ${GEN}/${it}/cctki_bindings_${it}.c)
+  target_sources(speccosmo_runtime PRIVATE ${f})
+  set_source_files_properties(${f} PROPERTIES INCLUDE_DIRECTORIES ${GEN}/${it}/include)
+endforeach()
+
+# Thorns -------------------------------------------------------------------------
+set(THORN_LIBS)
+foreach(t ${SPECCOSMO_THORNS})
+  file(STRINGS ${GEN}/${t}/sources.txt srcs)
+  set(files)
+  foreach(s ${srcs})
+    if(s)
+      list(APPEND files ${SPECCOSMO_THORN_DIR}/${t}/src/${s})
+    endif()
+  endforeach()
+  list(APPEND files ${GEN}/${t}/cctki_bindings_${t}.c)
+  add_library(thorn_${t} OBJECT ${files})
+  target_include_directories(thorn_${t} PRIVATE
+    ${GEN}/${t}/include ${SPECCOSMO_THORN_DIR}/${t}/src ${CMAKE_SOURCE_DIR}/runtime/include
+    ${GEN}/common ${FFTW_INCLUDE_DIR} ${HDF5_C_INCLUDE_DIRS})
+  set_target_properties(thorn_${t} PROPERTIES Fortran_MODULE_DIRECTORY ${CMAKE_BINARY_DIR}/fmod/${t})
+  target_compile_options(thorn_${t} PRIVATE
+    $<$<COMPILE_LANGUAGE:Fortran>:${FORTRAN_FLAGS} -DFCODE>
+    $<$<COMPILE_LANGUAGE:C>:${C_WARN_FLAGS}>
+    $<$<COMPILE_LANGUAGE:CXX>:${C_WARN_FLAGS}>)
+  target_compile_definitions(thorn_${t} PRIVATE THORN_IS_${t} CCODE)
+  add_dependencies(thorn_${t} speccosmo_runtime)
+  target_include_directories(thorn_${t} PRIVATE ${CMAKE_BINARY_DIR}/fmod/runtime)
+  target_link_libraries(thorn_${t} PRIVATE MPI::MPI_C MPI::MPI_CXX MPI::MPI_Fortran)
+  list(APPEND THORN_LIBS $<TARGET_OBJECTS:thorn_${t}>)
+endforeach()
+
+add_executable(speccosmo runtime/src/main.c ${THORN_LIBS})
+target_include_directories(speccosmo PRIVATE ${CMAKE_SOURCE_DIR}/runtime/include/runtime_thorn)
+target_compile_definitions(speccosmo PRIVATE SPECCOSMO_VERSION="${PROJECT_VERSION}" SPECCOSMO_MPIEXEC="${MPIEXEC_EXECUTABLE}")
+# tell the GUI which MPI launcher belongs to this build
+file(WRITE ${CMAKE_BINARY_DIR}/speccosmo_config.json
+  "{\n  \"mpiexec\": \"${MPIEXEC_EXECUTABLE}\",\n  \"version\": \"${PROJECT_VERSION}\"\n}\n")
+install(FILES ${CMAKE_BINARY_DIR}/speccosmo_config.json DESTINATION share/speccosmo)
+target_link_libraries(speccosmo PRIVATE speccosmo_runtime MPI::MPI_C MPI::MPI_CXX MPI::MPI_Fortran)
+set_target_properties(speccosmo PROPERTIES LINKER_LANGUAGE Fortran)
+
+install(TARGETS speccosmo RUNTIME DESTINATION bin)
+install(DIRECTORY gui/ DESTINATION share/speccosmo/gui)
+install(DIRECTORY examples/ DESTINATION share/speccosmo/examples)
+install(FILES ${GEN}/params_schema.json DESTINATION share/speccosmo)

@@ -1,0 +1,58 @@
+# Standalone uniform-grid MPI driver. Grid sizes keep the Carpet/PUGH names
+# so existing parameter files work unchanged.
+restricted:
+
+CCTK_INT global_nx "Number of grid points in x, including ghost/boundary points"
+{
+  1:* :: "Positive"
+} 10
+CCTK_INT global_ny "Number of grid points in y, including ghost/boundary points"
+{
+  1:* :: "Positive"
+} 10
+CCTK_INT global_nz "Number of grid points in z, including ghost/boundary points"
+{
+  1:* :: "Positive"
+} 10
+CCTK_INT global_nsize "Number of grid points in every direction (overrides global_n[xyz] if > 0)"
+{
+  -1:* :: "-1 to disable"
+} -1
+CCTK_INT ghost_size "Number of ghost zones in every direction"
+{
+  0:* :: "Non-negative"
+} 1
+
+private:
+
+KEYWORD decomposition "How grid points are distributed over MPI processes"
+{
+  "fftw-slab" :: "z-slabs aligned with the FFTW-MPI slab decomposition (recommended for spectral runs)"
+  "z-slab"    :: "Even z-slabs"
+} "fftw-slab"
+
+BOOLEAN reduce_include_outer_boundary "Reduce over all grid points including boundary/ghost zones, with the outermost layer weighted 1/2 (CarpetReduce convention, required by the spectral box-length computation). If no, only interior points are used."
+{
+} "yes"
+
+# ---- Carpet parameters accepted for compatibility (no effect on a uniform grid) ----
+CCTK_INT max_refinement_levels "Compatibility only: the standalone driver is uniform-grid"
+{
+  1:1 :: "Must be 1"
+} 1
+CCTK_INT refinement_factor "Compatibility only"
+{
+  1:* :: ""
+} 2
+BOOLEAN enable_all_storage "Compatibility only: storage for all groups is always enabled"
+{
+} "yes"
+BOOLEAN poison_new_timelevels "Compatibility only"
+{
+} "no"
+BOOLEAN adaptive_stepsize "Compatibility only: MoL may always change the time step"
+{
+} "yes"
+BOOLEAN verbose "Compatibility only"
+{
+} "no"

@@ -1,0 +1,13 @@
+private:
+CCTK_INT outInfo_every "Print info to screen every N iterations (-1 = use IO::out_every)"
+{
+  -1:* :: ""
+} -1
+STRING outInfo_vars "Variables to print to screen"
+{
+  ".*" :: "Space-separated list"
+} ""
+STRING outInfo_reductions "Reductions printed for grid functions"
+{
+  ".*" :: "e.g. 'minimum maximum'"
+} "minimum maximum"
