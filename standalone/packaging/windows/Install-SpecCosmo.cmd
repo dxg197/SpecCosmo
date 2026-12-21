@@ -30,6 +30,8 @@ if errorlevel 1 (
     exit /b 1
   )
   echo Requesting administrator rights...
+  echo   Click Yes in the Windows prompt. The installer then runs in a NEW window;
+  echo   this one closes.
   powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath $env:SC_SELF -Verb RunAs -ArgumentList '--elevated'"
   if errorlevel 1 (
     echo.
@@ -57,24 +59,31 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0install_windows.ps1"
 set RC=%errorlevel%
 
 echo.
-if %RC% equ 0 (
-  echo   SpecCosmo is installed. Start it from the SpecCosmo shortcut.
-  goto :done
-)
-if %RC% equ 3 (
-  echo   RESTART WINDOWS NOW. After you sign in again, the installer starts
-  echo   by itself and carries on. Nothing has gone wrong.
-  goto :done
-)
-if %RC% equ 4 (
-  echo   Finish the Ubuntu setup as described above, then double-click
-  echo   Install-SpecCosmo.cmd again.
-  goto :done
-)
-echo   The installer stopped with an error. A full transcript is at:
-echo     %USERPROFILE%\speccosmo-install-log.txt
-echo   Send that one file back. It already contains the machine state.
-:done
+echo   ==================================================================================
+if %RC% equ 0 goto :ok
+if %RC% equ 3 goto :restart
+if %RC% equ 4 goto :ubuntu
+echo   THE INSTALL DID NOT FINISH. The reason is in red above.
+echo   A full transcript is at:  %USERPROFILE%\speccosmo-install-log.txt
+echo   Send that one file back; it already contains the machine state.
+goto :result
+:ok
+echo   FINISHED: SpecCosmo is installed. Start it from the SpecCosmo shortcut
+echo   on the Desktop or in the Start menu.
+goto :result
+:restart
+echo   PART 1 DONE -- RESTART WINDOWS NOW. After you sign in again, the installer
+echo   starts by itself and carries on. Nothing has gone wrong.
+goto :result
+:ubuntu
+echo   ONE MORE STEP: open Ubuntu from the Start menu, choose a Linux user name and
+echo   password, type  exit , then double-click Install-SpecCosmo.cmd again.
+:result
+echo   ==================================================================================
 echo.
-pause
+REM  The same result in a dialog that stays on top, with the next action on a button:
+REM  start SpecCosmo, restart now, open Ubuntu, or open the log.
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0install_windows.ps1" -Result %RC%
+echo   You can read everything above. Press any key to close this window.
+pause >nul
 exit /b %RC%

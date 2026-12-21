@@ -54,7 +54,8 @@ param(
     [switch]$NoVerify,
     [switch]$SkipWslInstall,
     [switch]$SkipCheck,
-    [switch]$Diagnose
+    [switch]$Diagnose,
+    [int]$Result = -1
 )
 
 $ErrorActionPreference = "Stop"
@@ -67,10 +68,76 @@ $env:WSL_UTF8 = 1 # make wsl.exe emit UTF-8 rather than UTF-16 with embedded NUL
 $Here = Split-Path -Parent $PSCommandPath
 
 $LogPath = Join-Path $env:USERPROFILE "speccosmo-install-log.txt"
+$LauncherVbs = Join-Path (Join-Path $env:LOCALAPPDATA "SpecCosmo") "speccosmo-launch.vbs"
+
+# -Result N: Install-SpecCosmo.cmd calls this after the install with the exit code, to show the
+# outcome in a dialog that stays on top. The console text alone is easy to miss: the window can be
+# behind others, scrolled, or closed with one key press.
+if ($PSBoundParameters.ContainsKey("Result")) {
+    # no desktop to show a dialog on (SSH, a service): the console text is all there is
+    if (-not [Environment]::UserInteractive) { exit 0 }
+    $sh = New-Object -ComObject WScript.Shell
+    $t = "SpecCosmo installer"
+    $nl = [string][char]10
+    # Popup flags: 4 Yes/No, 0 OK; 64 information, 48 warning, 16 error; 4096 stay on top. Yes = 6.
+    switch ($Result) {
+        0 {
+            $a = $sh.Popup("SpecCosmo is installed.$($nl)$($nl)Start it any time from the SpecCosmo shortcut on the Desktop or in the Start menu.$($nl)$($nl)Start SpecCosmo now?", 0, $t, 4 + 64 + 4096)
+            if ($a -eq 6) {
+                # Explorer starts the shortcut as the normal user; started from here, the GUI
+                # would inherit this elevated window's administrator rights.
+                $lnk = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\SpecCosmo.lnk"
+                if (Test-Path -LiteralPath $lnk) { Start-Process -FilePath "explorer.exe" -ArgumentList ('"' + $lnk + '"') }
+                else { [void]$sh.Popup("The SpecCosmo shortcut was not found. Start the GUI from a terminal:  wsl -d $Distro -- speccosmo-gui", 0, $t, 48 + 4096) }
+            }
+        }
+        3 {
+            $resume = "After you sign in again, double-click Install-SpecCosmo.cmd again to carry on."
+            try {
+                $ro = Get-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce" -Name "SpecCosmoInstall" -ErrorAction Stop
+                if ($ro.SpecCosmoInstall) { $resume = "After you sign in again, the installer starts by itself and carries on." }
+            } catch { }
+            $a = $sh.Popup("Part 1 is done: Windows must RESTART to finish setting up WSL (the Linux layer SpecCosmo runs in).$($nl)$($nl)$resume Nothing has gone wrong.$($nl)$($nl)Save your work in other programs, then click Yes to restart now (or No to restart later yourself).", 0, $t, 4 + 48 + 4096)
+            if ($a -eq 6) { & shutdown.exe /r /t 15 /c "Restarting to finish the SpecCosmo install. It continues after you sign in." }
+        }
+        4 {
+            $a = $sh.Popup("One more step before SpecCosmo can be built: Ubuntu needs a Linux user name and password (they do not have to match Windows).$($nl)$($nl)Click Yes to open Ubuntu now. Type a user name and a password when it asks, then type  exit  and press Enter. Then double-click Install-SpecCosmo.cmd again.$($nl)$($nl)If Ubuntu opens at a prompt ending in # without asking for a name, type  adduser yourname  there instead, answer its questions, then type  exit .", 0, $t, 4 + 48 + 4096)
+            if ($a -eq 6) {
+                # the Store launcher (ubuntu2404.exe) runs the first-run setup; plain wsl.exe may not
+                $launcher = Get-Command ($Distro.ToLower().Replace("-", "").Replace(".", "") + ".exe") -ErrorAction SilentlyContinue
+                if ($launcher) { Start-Process -FilePath $launcher.Source }
+                else { Start-Process -FilePath "wsl.exe" -ArgumentList @("-d", $Distro) }
+            }
+        }
+        default {
+            $a = $sh.Popup("The install did NOT finish (exit code $Result).$($nl)$($nl)The window behind this one shows the reason in red, and everything is saved in:$($nl)$LogPath$($nl)$($nl)Click Yes to open that log now. Send that one file back if you need help.", 0, $t, 4 + 16 + 4096)
+            if (($a -eq 6) -and (Test-Path -LiteralPath $LogPath)) { Start-Process -FilePath "notepad.exe" -ArgumentList ('"' + $LogPath + '"') }
+        }
+    }
+    exit 0
+}
+
 try { Start-Transcript -Path $LogPath -Force | Out-Null } catch { }
+try { $Host.UI.RawUI.WindowTitle = "SpecCosmo installer" } catch { }
+if (-not $Diagnose) {
+    Write-Host ""
+    Write-Host "  ==================================================================================" -ForegroundColor Cyan
+    Write-Host "   SpecCosmo installer" -ForegroundColor Cyan
+    Write-Host "  ==================================================================================" -ForegroundColor Cyan
+    Write-Host "   This window shows every step (1 of 7 ... 7 of 7). The first install takes"
+    Write-Host "   20 to 40 minutes, most of it compiling. Leave this window open."
+    Write-Host ""
+    Write-Host "   On a PC without WSL, Windows needs a restart partway through. A dialog will say"
+    Write-Host "   so; after you sign in again the installer carries on by itself."
+    Write-Host "   When it ends, a dialog box tells you the result and what to do next."
+    Write-Host "  ==================================================================================" -ForegroundColor Cyan
+}
 
 function Say($m)  { Write-Host "  $m" }
-function Step($m) { Write-Host ""; Write-Host "== $m" -ForegroundColor Cyan }
+function Step($m) {
+    Write-Host ""; Write-Host "== $m" -ForegroundColor Cyan
+    try { $Host.UI.RawUI.WindowTitle = "SpecCosmo installer -- $m" } catch { }
+}
 function Warn($m) { Write-Host "  ! $m" -ForegroundColor Yellow }
 function Die($m)  {
     Write-Host "  x $m" -ForegroundColor Red
@@ -108,9 +175,15 @@ function Queue-RunAfterRestart {
 # instead (a new machine can need two different restarts: optional components, then WSL itself).
 $RestartMarker = Join-Path $env:LOCALAPPDATA "SpecCosmo\restart-pending.txt"
 function Stop-ForRestart([string]$why) {
-    $last = ""
-    if (Test-Path -LiteralPath $RestartMarker) { $last = (Get-Content -LiteralPath $RestartMarker -Raw).Trim() }
-    if ($last -eq $why) {
+    $boot = ""
+    try { $boot = (Get-CimInstance Win32_OperatingSystem -ErrorAction Stop).LastBootUpTime.ToString("s") } catch { }
+    $lastWhy = ""; $lastBoot = ""
+    if (Test-Path -LiteralPath $RestartMarker) {
+        $parts = (Get-Content -LiteralPath $RestartMarker -Raw).Trim() -split "\|", 2
+        $lastWhy = $parts[0]
+        if ($parts.Count -gt 1) { $lastBoot = $parts[1] }
+    }
+    if (($lastWhy -eq $why) -and ($lastBoot -ne $boot)) {
         Remove-Item -LiteralPath $RestartMarker -Force -ErrorAction SilentlyContinue
         Die ("WSL2 is still not ready after a restart (step: $why). If the output above shows " +
              "0x80370102 or mentions virtualization, enable Intel VT-x / AMD-V (SVM) in the " +
@@ -118,7 +191,7 @@ function Stop-ForRestart([string]$why) {
              "not blocked, then run this installer again.")
     }
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $RestartMarker) | Out-Null
-    Set-Content -LiteralPath $RestartMarker -Value $why -Encoding ASCII
+    Set-Content -LiteralPath $RestartMarker -Value ($why + "|" + $boot) -Encoding ASCII
     Queue-RunAfterRestart
     try { Stop-Transcript | Out-Null } catch { }
     exit $ExitRestart
@@ -251,7 +324,7 @@ try {
 } catch { }
 
 # ---- Windows and WSL2 ----------------------------------------------------------------------------
-Step "Checking Windows and WSL"
+Step "Step 1 of 7: checking Windows and WSL"
 $build = [System.Environment]::OSVersion.Version.Build
 if ($build -lt 19041) {
     Die ("Windows build $build is too old for WSL2 (19041+ required). Update Windows, or run " +
@@ -265,7 +338,7 @@ if ($build -lt 22000) {
 # WSL2 needs BOTH optional components. 'wsl --install' can finish with one of them still off
 # (in-place upgrades, managed images), and WSL then falls back to v1 with a confusing message.
 function Ensure-WslFeatures {
-    Step "Checking the Windows optional components WSL2 needs"
+    Say "Checking the Windows optional components WSL2 needs"
     $needReboot = $false
     foreach ($f in @("Microsoft-Windows-Subsystem-Linux", "VirtualMachinePlatform")) {
         $state = $null
@@ -295,8 +368,9 @@ function Get-Distros { return @(WslOut @("--list", "--quiet")) }
 # the distros are listed only when real WSL is there (see Test-WslReal)
 $haveDistros = @()
 if (Test-WslReal) { $haveDistros = @(Get-Distros) }
+Step "Step 2 of 7: Ubuntu ($Distro) for WSL"
 if ($haveDistros -notcontains $Distro) {
-    Step "Installing the $Distro distribution"
+    Say "Installing $Distro."
     Say "Ubuntu downloads (about 500 MB) and then asks for a NEW Linux user name and password."
     Say "They are only for Linux; they do not have to match Windows. If you then see a Linux"
     Say "prompt ending in a dollar sign, type  exit  and press Enter to carry on."
@@ -370,7 +444,7 @@ Say "WSL runs $arch Linux (SpecCosmo is built from source, so x86_64 and arm64 b
 
 # ---- the source archive ------------------------------------------------------------------------
 if (-not $Archive) {
-    Step "Looking for the source archive"
+    Say "Looking for the source archive"
     $seen = @()
     foreach ($d in @($Here, (Join-Path $env:USERPROFILE "Downloads"), (Join-Path $env:USERPROFILE "Desktop"))) {
         if ($d -and (Test-Path $d)) {
@@ -398,7 +472,7 @@ if (-not (Test-SafePath $Archive)) {
          "angle bracket: $Archive. Move it to a plain path (for example C:\SpecCosmo\) and run again.")
 }
 
-Step "Verifying the archive and the setup script"
+Step "Step 3 of 7: verifying the downloaded files"
 if ($NoVerify) {
     Warn "CHECKSUM VERIFICATION SKIPPED (-NoVerify)."
 } else {
@@ -430,7 +504,7 @@ if ($NoVerify) {
 }
 
 # ---- inside WSL ----------------------------------------------------------------------------------
-Step "Installing the Ubuntu packages (compilers, Open MPI, FFTW, HDF5, Tk)"
+Step "Step 4 of 7: installing the Ubuntu packages (compilers, Open MPI, FFTW, HDF5, Tk)"
 Install-SetupScript
 # as ROOT, so sudo never asks for a password the user might not see. Root's $HOME is /root, so the
 # user's copy of the script is named by its absolute path.
@@ -439,7 +513,8 @@ if (-not $userHome) { Die "could not read the WSL user's home directory" }
 $rc = RunInWsl ("bash " + (BashSingleQuote ($userHome + "/speccosmo/wsl_setup.sh")) + " deps") "deps" -AsRoot
 if ($rc -ne 0) { Die "the package installation failed (exit $rc); the apt output is above" }
 
-Step "Building SpecCosmo inside $Distro"
+Step "Step 5 of 7: building SpecCosmo inside $Distro"
+Say "This is the long step (10 to 30 minutes). Lines scroll past while it compiles; that is normal."
 $wslArchive = ToWslPath $Archive
 if (-not $wslArchive) { Die "could not translate $Archive into a WSL path" }
 # The archive is read through /mnt/c once; the source, the build and the runs live in the Linux
@@ -448,18 +523,18 @@ $rc = RunInWsl ('bash "$HOME/speccosmo/wsl_setup.sh" build ' + (BashSingleQuote 
 if ($rc -ne 0) { Die "the build failed (exit $rc); the compiler output is above" }
 
 if (-not $SkipCheck) {
-    Step "Test run (2 iterations on 2 processes)"
+    Step "Step 6 of 7: test run (2 iterations on 2 processes)"
     $rc = RunInWsl 'bash "$HOME/speccosmo/wsl_setup.sh" check' "check"
     if ($rc -ne 0) { Die "the test run failed (exit $rc); its output is above" }
 }
 
 # ---- shortcuts -----------------------------------------------------------------------------------
-Step "Creating Start Menu and Desktop shortcuts for the GUI"
+Step "Step 7 of 7: creating the Start menu and Desktop shortcuts"
 # wscript.exe runs a tiny launcher with no console window; it starts the Tk GUI inside WSL, which
 # WSLg shows as a Windows window. If that fails (no WSLg) it says so in a dialog.
 $appDir = Join-Path $env:LOCALAPPDATA "SpecCosmo"
 New-Item -ItemType Directory -Force -Path $appDir | Out-Null
-$vbs = Join-Path $appDir "speccosmo-launch.vbs"
+$vbs = $LauncherVbs
 $vbsText = @'
 ' SpecCosmo launcher, written by the installer: the GUI inside WSL, shown on the desktop by WSLg.
 Set sh = CreateObject("WScript.Shell")
@@ -489,7 +564,7 @@ try {
     Warn "could not create the shortcuts ($($_.Exception.Message)). Start the GUI by hand:  wsl -d $Distro -- speccosmo-gui"
 }
 
-Step "Done"
+Step "FINISHED: SpecCosmo is installed"
 Say "GUI          :  the SpecCosmo shortcut (Start Menu or Desktop)"
 Say "Command line :  wsl -d $Distro   then   cd ~/speccosmo-runs; mpirun -np 4 speccosmo run.par"
 Say ""
