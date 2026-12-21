@@ -65,6 +65,9 @@ def find_default_par():
 
 def find_mpiexec():
     """The MPI launcher recorded by the build (must match the MPI library speccosmo uses)."""
+    env = os.environ.get("SPECCOSMO_MPIEXEC")
+    if env and os.path.exists(env):
+        return env
     for p in _candidates("build/speccosmo_config.json", "share/speccosmo/speccosmo_config.json",
                          "speccosmo_config.json"):
         try:
