@@ -49,16 +49,13 @@ void CCTKi_GridSetup(cGH *GH) {
   G->zstart = calloc((size_t)P, sizeof(int));
   G->zcount = calloc((size_t)P, sizeof(int));
 
-  if (P > 1 && Nx != Nz)
-    CCTKi_Fatal("running on %d MPI processes requires the same number of interior points in x and z "
-                "(global_nx - 2*ghost_size = %ld, global_nz - 2*ghost_size = %ld). The spectral routines of "
-                "SpecGRMHD/MHD_INIT distribute FFTW's first (x) dimension but index it as z. "
-                "Use a single process for non-cubic grids (e.g. the 1D shock tests).", P, (long)Nx, (long)Nz);
+  /* The spectral routines store fields x-fastest (i + j*nx + k*nx*ny) and give FFTW the dimensions
+   * as (nz, ny, nx), so FFTW distributes z, in the same slabs as computed here. */
   fftw_mpi_init();
   ptrdiff_t ln0 = 0, l0s = 0;
-  ptrdiff_t alloc3 = fftw_mpi_local_size_3d(Nx, Ny, Nz, MPI_COMM_WORLD, &ln0, &l0s);
+  ptrdiff_t alloc3 = fftw_mpi_local_size_3d(Nz, Ny, Nx, MPI_COMM_WORLD, &ln0, &l0s);
   (void)alloc3;
-  int use_fftw = CCTK_Equals(P_CARPET.decomposition, "fftw-slab") && Nx == Nz;
+  int use_fftw = CCTK_Equals(P_CARPET.decomposition, "fftw-slab");
   if (use_fftw) {
     int mine[2] = {(int)l0s, (int)ln0};
     int *all = malloc(sizeof(int) * 2 * (size_t)P);

@@ -134,7 +134,7 @@ void Spec_Analyze_Scalar( CCTK_ARGUMENTS )
     if (rank == 0) fftw_import_wisdom_from_filename("fftw.wis");
     fftw_mpi_broadcast_wisdom(MPI_COMM_WORLD);
 
-    alloc_local = fftw_mpi_local_size_3d(sizex, sizey, sizez, MPI_COMM_WORLD, &local_n0, &local_0_start);
+    alloc_local = fftw_mpi_local_size_3d(sizez, sizey, sizex, MPI_COMM_WORLD, &local_n0, &local_0_start);
     
     struct xferinfo info1[3];
     struct xferinfo info2[3];
@@ -206,7 +206,7 @@ void Spec_Analyze_Scalar( CCTK_ARGUMENTS )
     
     //  compute Forward FT
     
-    plan_forward = fftw_mpi_plan_dft_3d(sizex,sizey,sizez,phi_in,phi_out,MPI_COMM_WORLD,FFTW_FORWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
+    plan_forward = fftw_mpi_plan_dft_3d(sizez,sizey,sizex,phi_in,phi_out,MPI_COMM_WORLD,FFTW_FORWARD,FFTW_WISDOM_ONLY | FFTW_ESTIMATE);
     
     fftw_execute(plan_forward);
     

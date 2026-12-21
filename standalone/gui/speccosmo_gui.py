@@ -26,6 +26,14 @@ import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
+# The app runs Python isolated (-I), which leaves this folder off sys.path.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+try:
+    import speccosmo_remote_gui
+except Exception as _e:  # noqa: BLE001 - remote runs are optional
+    speccosmo_remote_gui = None
+    _REMOTE_IMPORT_ERROR = _e
+
 APP = "SpecCosmo"
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -576,6 +584,9 @@ class App(tk.Tk):
 
         b = ttk.Frame(f, padding=(0, 8))
         b.pack(fill="x")
+        if speccosmo_remote_gui is not None:
+            speccosmo_remote_gui.RemotePanel(f, self).pack(fill="x", before=b)
+            ttk.Frame(f, height=6).pack(fill="x", before=b)
         self.run_btn = ttk.Button(b, text="▶ Start simulation", command=self.run)
         self.run_btn.pack(side="left")
         self.stop_btn = ttk.Button(b, text="■ Stop (checkpoint and finish)", command=self.stop, state="disabled")
@@ -905,6 +916,15 @@ class App(tk.Tk):
         self.kill_btn.configure(state="normal")
         self.status.set("Running (pid %d)…" % self.proc.pid)
         threading.Thread(target=self._reader, args=(self.proc,), daemon=True).start()
+
+    def remote_log(self, msg):
+        self.log.insert("end", "[remote] %s\n" % msg, "info")
+        self.log.see("end")
+
+    def remote_fetched(self, job, dest):
+        self.status.set("Results of %s downloaded to %s" % (job["id"], dest))
+        if messagebox.askyesno(APP, "Results downloaded to\n%s\n\nOpen the folder?" % dest):
+            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", dest])
 
     def run(self):
         if self.proc:

@@ -241,6 +241,7 @@ export TCL_LIBRARY="$R/lib/tcl8.6" TK_LIBRARY="$R/lib/tk8.6"
 export PATH="$R/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 if [ "$1" = "--cli" ]; then shift; exec "$R/bin/speccosmo" "$@"; fi
 if [ "$1" = "--mpirun" ]; then shift; exec "$R/bin/mpirun" "$@"; fi
+if [ "$1" = "--remote" ]; then shift; exec "$here/MacOS/python-$arch" -I "$here/Resources/share/gui/speccosmo_remote.py" "$@"; fi
 exec "$here/MacOS/python-$arch" -I "$here/Resources/share/gui/speccosmo_gui.py" "$@"
 '''
 
