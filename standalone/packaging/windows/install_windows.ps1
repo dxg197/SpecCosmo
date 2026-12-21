@@ -42,9 +42,10 @@
     Only collect diagnostics; install nothing.
 
 .NOTES
-    STATUS: DRAFT, NOT YET RUN ON WINDOWS. wsl_setup.sh (the Linux half) is tested in an Ubuntu
-    24.04 container; the Windows half follows the Aufbau installer, which was verified end to end
-    on Windows 11. Treat the first install on each kind of machine as a test and keep the log.
+    STATUS: first real run 2026-12-20 on Windows 11 build 26300 got through the packages and then
+    failed on a bundle kept on a USB drive WSL had not mounted (fixed: the archive is staged on
+    the system drive). wsl_setup.sh is tested in Ubuntu, Fedora and Debian containers. Treat the
+    first install on each kind of machine as a test and keep the log.
 #>
 [CmdletBinding()]
 param(
@@ -66,6 +67,13 @@ $ExitRestart = 3
 $ExitFinishUbuntu = 4
 $env:WSL_UTF8 = 1 # make wsl.exe emit UTF-8 rather than UTF-16 with embedded NULs
 $Here = Split-Path -Parent $PSCommandPath
+# wsl.exe translates the CURRENT folder into Linux on every call, and prints "Failed to translate"
+# when it cannot: the .cmd starts in the bundle folder, which can be on a drive WSL does not mount
+# (a USB stick). Work from the profile folder instead, which is on a drive WSL does mount.
+# Paths given by hand on the command line are made absolute first, against the folder it started in.
+if ($Archive -and (Test-Path -LiteralPath $Archive)) { $Archive = (Resolve-Path -LiteralPath $Archive).ProviderPath }
+if ($Sums -and (Test-Path -LiteralPath $Sums)) { $Sums = (Resolve-Path -LiteralPath $Sums).ProviderPath }
+try { Set-Location -LiteralPath $env:USERPROFILE; [Environment]::CurrentDirectory = $env:USERPROFILE } catch { }
 
 $LogPath = Join-Path $env:USERPROFILE "speccosmo-install-log.txt"
 $LauncherVbs = Join-Path (Join-Path $env:LOCALAPPDATA "SpecCosmo") "speccosmo-launch.vbs"
@@ -515,11 +523,39 @@ if ($rc -ne 0) { Die "the package installation failed (exit $rc); the apt output
 
 Step "Step 5 of 7: building SpecCosmo inside $Distro"
 Say "This is the long step (10 to 30 minutes). Lines scroll past while it compiles; that is normal."
-$wslArchive = ToWslPath $Archive
-if (-not $wslArchive) { Die "could not translate $Archive into a WSL path" }
-# The archive is read through /mnt/c once; the source, the build and the runs live in the Linux
-# home, because I/O through /mnt/c is an order of magnitude slower.
-$rc = RunInWsl ('bash "$HOME/speccosmo/wsl_setup.sh" build ' + (BashSingleQuote $wslArchive)) "build"
+# The bundle can sit on a drive WSL does not mount (a USB stick gave "Failed to translate
+# 'D:\...'"), so Linux reads a copy staged under %LOCALAPPDATA%, on the system drive, which WSL
+# always mounts. The source, the build and the runs then live in the Linux home, because I/O
+# through /mnt/c is an order of magnitude slower.
+$stageDir = Join-Path $env:LOCALAPPDATA "SpecCosmo"
+New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+$staged = Join-Path $stageDir ([IO.Path]::GetFileName($Archive))
+$copied = $false
+if ($staged -ne $Archive) {
+    $sameCopy = $false
+    try {
+        Copy-Item -LiteralPath $Archive -Destination $staged -Force
+        $copied = $true
+        $sameCopy = ((Get-FileHash -LiteralPath $staged -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath $Archive -Algorithm SHA256).Hash)
+    } catch {
+        Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue
+        Die "could not copy the archive to $staged ($($_.Exception.Message))"
+    }
+    if (-not $sameCopy) {
+        Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue
+        Die "the copy of the archive at $staged does not match the original; check the disk and run again."
+    }
+}
+try {
+    $wslArchive = ToWslPath $staged
+    if (-not $wslArchive) {
+        Die ("WSL cannot see $staged. Check that 'wsl -d $Distro -- ls /mnt/c' lists the C: drive; " +
+             "if it does not, WSL's automount is turned off in /etc/wsl.conf inside $Distro.")
+    }
+    $rc = RunInWsl ('bash "$HOME/speccosmo/wsl_setup.sh" build ' + (BashSingleQuote $wslArchive)) "build"
+} finally {
+    if ($copied) { Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue }
+}
 if ($rc -ne 0) { Die "the build failed (exit $rc); the compiler output is above" }
 
 if (-not $SkipCheck) {
